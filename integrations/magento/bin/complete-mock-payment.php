@@ -17,13 +17,14 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $arguments = array_slice($argv, 1);
 if (count($arguments) < 2) {
-    fwrite(STDERR, "usage: php bin/complete-mock-payment.php <gateway-base-url> <payout-address> [ticker=trc20/usdt] [listen-port=18080] [timeout-seconds=300]\n");
+    fwrite(STDERR, "usage: php bin/complete-mock-payment.php <gateway-base-url> <payout-address> [ticker=trc20/usdt] [listen-port=18080] [timeout-seconds=300] [test-mode=0]\n");
     exit(2);
 }
 [$baseUrl, $payoutAddress] = $arguments;
 $ticker = $arguments[2] ?? 'trc20/usdt';
 $port = (int) ($arguments[3] ?? 18080);
 $timeout = (int) ($arguments[4] ?? 300);
+$testMode = ($arguments[5] ?? '0') === '1';
 
 $client = new GatewayClient($baseUrl, new CurlTransport());
 $publicKey = $client->publicKey();
@@ -159,7 +160,8 @@ while (time() < $deadline && !$ledger->payment->paid) {
         $origin . $target,
         $body,
         $headers['content-type'] ?? '',
-        $headers['x-ca-signature'] ?? ''
+        $headers['x-ca-signature'] ?? '',
+        $testMode
     ));
     if (!$outcome->isAcknowledged()) {
         $rejected++;

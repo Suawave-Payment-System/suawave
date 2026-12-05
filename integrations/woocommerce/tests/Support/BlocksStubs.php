@@ -42,7 +42,7 @@ namespace {
     if (!function_exists('plugins_url')) {
         function plugins_url(string $path, string $plugin): string
         {
-            return 'https://shop.example/wp-content/plugins/suawave-payment/' . $path;
+            return 'https://shop.example/wp-content/plugins/suawave-payments/' . $path;
         }
     }
 

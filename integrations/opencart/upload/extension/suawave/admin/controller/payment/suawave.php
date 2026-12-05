@@ -7,8 +7,10 @@ require_once DIR_EXTENSION . 'suawave/system/library/suawave/autoload.php';
 use Suawave\CurlTransport;
 use Suawave\GatewayClient;
 use Suawave\GatewayException;
+use Suawave\HttpTransport;
 use Suawave\InvalidPublicKey;
 use Suawave\SignatureVerifier;
+use Suawave\TestMode;
 
 class Suawave extends \Opencart\System\Engine\Controller
 {
@@ -23,6 +25,8 @@ class Suawave extends \Opencart\System\Engine\Controller
         'pending_status_id',
         'paid_status_id',
         'sort_order',
+        'test_mode',
+        'test_public_key',
     ];
 
     public function index(): void
@@ -54,6 +58,8 @@ class Suawave extends \Opencart\System\Engine\Controller
         if ($data['payment_suawave_order_currency'] === null) {
             $data['payment_suawave_order_currency'] = 'USD';
         }
+        $data['payment_suawave_test_mode'] = TestMode::enabled($data['payment_suawave_test_mode']);
+        $data['test_mode_notice'] = $data['payment_suawave_test_mode'] ? $this->language->get('text_test_mode_notice') : '';
         $data['callback_url'] = HTTP_CATALOG . 'index.php?route=extension/suawave/payment/suawave.callback';
 
         $this->load->model('localisation/order_status');
@@ -93,7 +99,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         $publicKey = trim((string) ($post['payment_suawave_public_key'] ?? ''));
         if (!$json && $publicKey === '') {
             try {
-                $publicKey = (new GatewayClient($baseUrl, new CurlTransport()))->publicKey();
+                $publicKey = (new GatewayClient($baseUrl, $this->httpTransport()))->publicKey();
             } catch (GatewayException $failure) {
                 $json['error'] = $this->language->get('error_public_key_fetch') . ' ' . $failure->getMessage();
             }
@@ -106,9 +112,31 @@ class Suawave extends \Opencart\System\Engine\Controller
             }
         }
 
+        $testMode = TestMode::enabled($post['payment_suawave_test_mode'] ?? '0');
+        $testPublicKey = trim((string) ($post['payment_suawave_test_public_key'] ?? ''));
+        if (!$json && $testMode && $testPublicKey === '') {
+            try {
+                $testPublicKey = (new GatewayClient(TestMode::BASE_URL, $this->httpTransport()))->publicKey();
+            } catch (GatewayException $failure) {
+                $json['error'] = $this->language->get('error_test_public_key_fetch') . ' ' . $failure->getMessage();
+            }
+        }
+        if (!$json && $testPublicKey !== '') {
+            try {
+                new SignatureVerifier($testPublicKey);
+            } catch (InvalidPublicKey $failure) {
+                $json['error'] = $this->language->get('error_test_public_key') . ' ' . $failure->getMessage();
+            }
+        }
+        if (!$json && $testPublicKey !== '' && trim($testPublicKey) === trim($publicKey)) {
+            $json['error'] = $this->language->get('error_test_public_key_same');
+        }
+
         if (!$json) {
             $post['payment_suawave_base_url'] = $baseUrl;
             $post['payment_suawave_public_key'] = $publicKey;
+            $post['payment_suawave_test_mode'] = $testMode ? '1' : '0';
+            $post['payment_suawave_test_public_key'] = $testPublicKey;
             $post['payment_suawave_external_origin'] = rtrim(trim((string) $post['payment_suawave_external_origin']), '/');
             $this->load->model('extension/suawave/payment/suawave');
             $this->model_extension_suawave_payment_suawave->install();
@@ -124,6 +152,11 @@ class Suawave extends \Opencart\System\Engine\Controller
 
         $this->response->addHeader('Content-Type: application/json');
         $this->response->setOutput(json_encode($json));
+    }
+
+    protected function httpTransport(): HttpTransport
+    {
+        return new CurlTransport();
     }
 
     public function install(): void

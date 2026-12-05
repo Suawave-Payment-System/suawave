@@ -26,27 +26,41 @@ Features:
 * Keeps the order on hold after a partial payment and adds a later deposit to the running total.
 * Calculates amounts as exact decimal strings, never as floating point numbers.
 * Works with WooCommerce 8 or newer and declares compatibility with HPOS (custom order tables).
+* Test mode against the Suawave test environment (mock chains, no real money) with its own callback public key.
 * Has no bundled third-party code and no runtime dependencies.
 
-= External service =
+== External services ==
 
-This plugin talks to the Suawave payment gateway API that you configure in the settings (default `https://api.suawave.com`). It is required for the plugin to work.
+This plugin relies on the Suawave payment gateway API, a third-party service operated by Suawave (https://suawave.com). The plugin cannot take payments without it. It needs no account and no API key.
 
-* When an order is placed the plugin sends the payout address you configured, the asset and chain and a callback URL of your site (with the order number and a random nonce) to the gateway to receive a deposit address and a minimum deposit.
-* To draw the QR code the plugin sends the deposit address and the amount to the gateway.
-* When the "convert" price mode is selected, the order total and store currency are sent to the gateway to get the asset amount.
-* No customer name, e-mail address or postal address is ever sent to the gateway.
-* The gateway then calls your site back with the deposit status.
+What the service is used for: it gives each order a deposit address, reports the minimum deposit, converts the order total to the asset amount when the "convert" price mode is on, draws the payment QR code, forwards every confirmed deposit to your payout address and calls your site back with the deposit status.
 
-Service provider: Suawave, https://suawave.com. Documentation: https://suawave.com/docs.
+Which servers the plugin contacts:
+
+* The live API at the "Gateway API base URL" you configure, by default `https://api.suawave.com`.
+* The test environment `https://testapi.suawave.com` (mock chains, no real money), only while "Test mode" is on. In test mode the live API is not contacted.
+
+What data is sent and when:
+
+* When an order is placed: the payout address you configured, the asset and chain (for example `trc20/usdt`) and a callback URL of your site that contains the order number and a random nonce. The service answers with the deposit address and the minimum deposit.
+* When the payment instructions are shown (thank-you page, order e-mail): the deposit address and the amount, to draw the QR code.
+* When an order is placed with the "convert" price mode: the order total and the store currency, to get the asset amount.
+* No customer name, e-mail address, phone number or postal address is ever sent. Like any HTTP request, each call reveals your server's IP address to the service.
+* The service sends deposit status callbacks to your site's callback URL. The plugin accepts a callback only when its RSA signature verifies with the public key you configured.
+
+Service provider: Suawave, https://suawave.com
+Terms of Service: https://suawave.com/terms
+Privacy Policy: https://suawave.com/privacy
+Documentation: https://suawave.com/docs
 
 == Installation ==
 
-1. Upload the plugin through Plugins, Add New, Upload Plugin, or copy the `suawave-payment` folder to `/wp-content/plugins/`.
+1. Upload the plugin through Plugins, Add New, Upload Plugin, or copy the `suawave-payments` folder to `/wp-content/plugins/`.
 2. Activate the plugin.
 3. Open WooCommerce, Settings, Payments, Suawave payment.
 4. Enter the gateway API base URL, the asset and chain (for example `trc20/usdt`), your payout address and the gateway public key.
 5. Make sure your site is reachable by the gateway over HTTPS.
+6. Optional: tick "Test mode" and paste the test callback public key to try the checkout on the test environment first. Turn test mode off before taking real payments.
 
 == Frequently Asked Questions ==
 
@@ -57,6 +71,10 @@ No. The plugin uses the public Suawave API, which needs no registration and no k
 = Where do I get the callback public key? =
 
 Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings, turning `\n` into real line breaks.
+
+= How do I test without real money? =
+
+Tick "Test mode" and paste the `pubkey` field of `https://testapi.suawave.com/pubkey/` into "Test callback public key". The plugin then uses `https://testapi.suawave.com` (mock chains), accepts only test callbacks (`livemode=0`) and marks each new order with a "Suawave test-mode order" note. A test deposit is made with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>`. With test mode off, test callbacks are refused and never mark an order paid.
 
 = Can a customer pay less than the order total? =
 

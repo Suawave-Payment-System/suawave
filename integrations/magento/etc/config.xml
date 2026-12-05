@@ -9,6 +9,8 @@
                 <order_status>pending</order_status>
                 <allowspecific>0</allowspecific>
                 <api_base_url>https://api.suawave.com</api_base_url>
+                <test_mode>0</test_mode>
+                <test_callback_public_key></test_callback_public_key>
                 <ticker>trc20/usdt</ticker>
                 <payout_address></payout_address>
                 <external_origin></external_origin>

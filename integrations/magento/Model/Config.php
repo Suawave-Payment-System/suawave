@@ -12,6 +12,8 @@ use Magento\Store\Model\ScopeInterface;
 class Config
 {
     public const METHOD_CODE = 'suawave';
+    public const TEST_BASE_URL = 'https://testapi.suawave.com';
+    public const TEST_MODE_INFO_KEY = 'suawave_test_mode';
 
     public function __construct(
         private readonly ScopeConfigInterface $scopeConfig
@@ -42,8 +44,23 @@ class Config
         return rtrim($this->value('external_origin', $storeId), '/');
     }
 
+    public function testMode(?int $storeId = null): bool
+    {
+        return $this->value('test_mode', $storeId) === '1';
+    }
+
+    public function baseUrl(?int $storeId = null): string
+    {
+        return $this->testMode($storeId) ? self::TEST_BASE_URL : $this->value('api_base_url', $storeId);
+    }
+
+    public function testCallbackPublicKey(): string
+    {
+        return $this->value('test_callback_public_key');
+    }
+
     public function client(?int $storeId = null): GatewayClient
     {
-        return new GatewayClient($this->value('api_base_url', $storeId), new CurlTransport());
+        return new GatewayClient($this->baseUrl($storeId), new CurlTransport());
     }
 }

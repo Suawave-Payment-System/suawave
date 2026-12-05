@@ -7,6 +7,7 @@ namespace Suawave\Payment\Block\Info;
 use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\PaymentView;
 use Suawave\Payment\Model\DeadlineFormatter;
+use Suawave\Payment\Model\Config;
 use Magento\Framework\DataObject;
 use Magento\Framework\View\Element\Template\Context;
 use Magento\Payment\Block\Info;
@@ -38,12 +39,16 @@ class Suawave extends Info
             return $transport;
         }
         $storeId = (int) $order->getStoreId();
-        return new DataObject(PaymentView::infoLines(
+        $lines = PaymentView::infoLines(
             $payment,
             $reference,
             time(),
             fn (int $expiresAt): string => $this->formatter->format($expiresAt, $storeId),
             fn (string $text): string => (string) __($text)
-        ));
+        );
+        if (($additional[Config::TEST_MODE_INFO_KEY] ?? null) === '1') {
+            $lines[(string) __('Mode')] = (string) __('Suawave test mode, no real funds');
+        }
+        return new DataObject($lines);
     }
 }

@@ -21,15 +21,22 @@ import type {
   PublicQrCodeResponse,
   PublicTickerConvertParams,
   RequestOptions,
+  SimulateDepositParams,
+  SimulateDepositResponse,
+  TestDepositsResponse,
 } from './types.js';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export const defaultBaseUrl = 'https://api.suawave.com';
+export const testBaseUrl = 'https://testapi.suawave.com';
 
 export interface GatewayClientOptions {
   baseUrl?: string;
   apiKey?: string;
   fetch?: FetchLike;
   timeoutMs?: number;
+  testMode?: boolean;
 }
 
 interface RequestSpec {
@@ -103,7 +110,7 @@ export class GatewayClient {
   private readonly timeoutMs: number;
 
   constructor(options: GatewayClientOptions = {}) {
-    this.baseUrl = (options.baseUrl || 'https://api.suawave.com').replace(/\/+$/, '');
+    this.baseUrl = (options.baseUrl || (options.testMode ? testBaseUrl : defaultBaseUrl)).replace(/\/+$/, '');
     this.apiKey = options.apiKey;
     this.fetchImplementation = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
@@ -251,9 +258,29 @@ export class GatewayClient {
     return this.sendPublic<PublicKeyResponse>('/pubkey/', {}, options);
   }
 
-  private sendPublic<T>(path: string, query: Record<string, string | undefined>, options: RequestOptions): Promise<T> {
+  async simulateDeposit(ticker: string, params: SimulateDepositParams, options: RequestOptions = {}): Promise<SimulateDepositResponse> {
+    if (!params.callback) {
+      throw new GatewayError('callback is required');
+    }
+    if (params.value !== undefined) {
+      assertDecimalString(params.value, 'value');
+    }
+    return this.sendPublic<SimulateDepositResponse>(`/test_helpers/${tickerPath(ticker)}/deposit/`, {
+      callback: params.callback,
+      value: params.value,
+    }, options, 'POST');
+  }
+
+  async testDeposits(ticker: string, callback: string, options: RequestOptions = {}): Promise<TestDepositsResponse> {
+    if (!callback) {
+      throw new GatewayError('callback is required');
+    }
+    return this.sendPublic<TestDepositsResponse>(`/test_helpers/${tickerPath(ticker)}/deposits/`, { callback }, options);
+  }
+
+  private sendPublic<T>(path: string, query: Record<string, string | undefined>, options: RequestOptions, method: 'GET' | 'POST' = 'GET'): Promise<T> {
     return this.send<T>({
-      method: 'GET',
+      method,
       path,
       query,
       authenticated: false,

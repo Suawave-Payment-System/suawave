@@ -3,6 +3,14 @@ import { describe, it } from 'node:test';
 import { InvalidAmountError, assertDecimalString, fromBaseUnits, toBaseUnits } from '../src/index.js';
 
 describe('amount helpers', () => {
+  for (const ticker of ['erc20/usdt', 'erc20/usdc']) {
+    it(`${ticker} uses six decimals without rounding`, () => {
+      assert.equal(toBaseUnits('10.000001', 6), 10000001n);
+      assert.equal(fromBaseUnits(10000001n, 6), '10.000001');
+      assert.throws(() => toBaseUnits('10.0000001', 6), InvalidAmountError);
+    });
+  }
+
   it('converts decimal strings to exact base units', () => {
     assert.equal(toBaseUnits('100.5', 6), 100500000n);
     assert.equal(toBaseUnits('0.000001', 6), 1n);

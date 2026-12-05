@@ -19,6 +19,7 @@ use Suawave\PaymentPage;
 use Suawave\PaymentStore;
 use Suawave\PaymentRecord;
 use Suawave\SignatureVerifier;
+use Suawave\TestMode;
 use Throwable;
 
 class Suawave extends \Opencart\System\Engine\Controller
@@ -96,7 +97,11 @@ class Suawave extends \Opencart\System\Engine\Controller
     {
         $request = CallbackRequest::fromServer($_SERVER, (string) file_get_contents('php://input'));
         try {
-            $verifier = new SignatureVerifier((string) $this->config->get('payment_suawave_public_key'));
+            $verifier = new SignatureVerifier(TestMode::publicKey(
+                $this->testMode(),
+                (string) $this->config->get('payment_suawave_public_key'),
+                (string) $this->config->get('payment_suawave_test_public_key')
+            ));
         } catch (InvalidPublicKey $failure) {
             $this->log->write('suawave: ' . $failure->getMessage());
             $this->respond(500, 'misconfigured');
@@ -115,7 +120,8 @@ class Suawave extends \Opencart\System\Engine\Controller
                 (string) $this->config->get('payment_suawave_ticker'),
                 (string) $this->config->get('payment_suawave_order_currency'),
                 self::AMOUNT_PLACES
-            )
+            ),
+            $this->testMode()
         );
         $outcome = $processor->process($request);
         if ($outcome->httpStatus !== 200) {
@@ -135,6 +141,9 @@ class Suawave extends \Opencart\System\Engine\Controller
             return;
         }
         $comment = $page->historyComment($attempt);
+        if ($this->testMode()) {
+            $comment = trim($this->language->get('text_test_order') . ' ' . $comment);
+        }
         $this->load->model('checkout/order');
         if ($order['order_status_id'] === 0) {
             $this->model_checkout_order->addHistory($orderId, (int) $this->config->get('payment_suawave_pending_status_id'), $comment, $comment !== '');
@@ -194,6 +203,11 @@ class Suawave extends \Opencart\System\Engine\Controller
         $this->response->setOutput($body);
     }
 
+    private function testMode(): bool
+    {
+        return TestMode::enabled($this->config->get('payment_suawave_test_mode'));
+    }
+
     protected function paymentStore(): PaymentStore
     {
         return new OpenCartPaymentStore($this->db, DB_PREFIX);
@@ -209,7 +223,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         $callbackBase = rtrim((string) $this->config->get('payment_suawave_external_origin'), '/')
             . '/index.php?route=extension/suawave/payment/suawave.callback';
         return new CheckoutService(
-            new GatewayClient((string) $this->config->get('payment_suawave_base_url'), $this->httpTransport()),
+            new GatewayClient(TestMode::baseUrl($this->testMode(), (string) $this->config->get('payment_suawave_base_url')), $this->httpTransport()),
             $this->paymentStore(),
             (string) $this->config->get('payment_suawave_ticker'),
             (string) $this->config->get('payment_suawave_payout_address'),

@@ -34,7 +34,8 @@ class Index implements HttpGetActionInterface, HttpPostActionInterface, CsrfAwar
             $this->config->externalOrigin() . (string) $this->request->getRequestUri(),
             (string) $this->request->getContent(),
             (string) $this->request->getHeader('Content-Type'),
-            is_string($signature) ? $signature : ''
+            is_string($signature) ? $signature : '',
+            $this->config->testMode()
         ));
         $result = $this->resultFactory->create(ResultFactory::TYPE_RAW);
         $result->setHttpResponseCode($outcome->status);

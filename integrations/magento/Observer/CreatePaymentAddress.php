@@ -13,7 +13,8 @@ use Magento\Framework\Event\ObserverInterface;
 class CreatePaymentAddress implements ObserverInterface
 {
     public function __construct(
-        private readonly AttemptOpener $opener
+        private readonly AttemptOpener $opener,
+        private readonly Config $config
     ) {
     }
 
@@ -26,6 +27,13 @@ class CreatePaymentAddress implements ObserverInterface
         }
         foreach (ExpectedPayment::attemptInfo($this->opener->open($order)) as $key => $value) {
             $payment->setAdditionalInformation($key, $value);
+        }
+        if ($this->config->testMode((int) $order->getStoreId())) {
+            $payment->setAdditionalInformation(Config::TEST_MODE_INFO_KEY, '1');
+            $order->addCommentToStatusHistory((string) __(
+                'Suawave test-mode order: created against the test environment %1 on mock chains. No real funds are involved; do not ship goods for it.',
+                Config::TEST_BASE_URL
+            ));
         }
     }
 }

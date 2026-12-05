@@ -31,7 +31,7 @@
       },
       {
         "q": "Which tokens and networks are supported?",
-        "a": "You choose the asset and chain in the settings, for example `trc20/usdt` on TRON or `bep20/usdt` on BNB Smart Chain."
+        "a": "You choose the asset and chain in the settings, for example `trc20/usdt` on TRON, `bep20/usdt` on BNB Smart Chain or `erc20/usdt` on Ethereum. Use only tickers enabled by your gateway; see the Suawave ticker documentation."
       }
     ],
     "tags": [
@@ -106,10 +106,10 @@
       "description": "WooCommerce and WordPress stablecoin payment plugin with RSA-signed callbacks."
     },
     "magento": {
-      "title": "Suawave Payment",
+      "title": "Suawave Payments",
       "short": "Accept stablecoin payments such as USDT in Magento 2. An order is paid only after a signed callback verifies.",
       "long": [
-        "Suawave Payment adds a stablecoin payment method to checkout. The customer places the order and sees the amount, a deposit address and a QR code on the success page. The customer then sends the payment from any wallet.",
+        "Suawave Payments adds a stablecoin payment method to checkout. The customer places the order and sees the amount, a deposit address and a QR code on the success page. The customer then sends the payment from any wallet.",
         "The order is invoiced and moves to `processing` only after the Suawave API sends a signed, confirmed callback that the module has verified.",
         "The module uses the public Suawave API. No account, API key or shared secret is needed."
       ],

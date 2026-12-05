@@ -437,6 +437,64 @@ final class CallbackProcessorTest extends TestCase
         $this->assertSame('*ok*', $outcome->body);
     }
 
+    public function testTestModeCallbackIsRejectedWhileTestModeIsOff(): void
+    {
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&livemode=0'));
+
+        $this->assertSame(400, $outcome->httpStatus);
+        $this->assertSame('test_callback_in_live_mode', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([], $this->store->events);
+        $this->assertSame(PaymentRecord::AWAITING, $this->store->findByAddressIn(self::ADDRESS)->status);
+    }
+
+    public function testTestModeJsonCallbackIsRejectedWhileTestModeIsOff(): void
+    {
+        $body = json_encode(json_decode($this->jsonBody('uuid-1', '100.000000'), true) + ['livemode' => '0']);
+        $request = new CallbackRequest('POST', self::PATH, 'application/json', $body, $this->pair->sign($body));
+
+        $outcome = $this->processor->process($request);
+
+        $this->assertSame('test_callback_in_live_mode', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testTestModeAcceptsATestCallback(): void
+    {
+        $processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders, null, null, true);
+
+        $outcome = $processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&livemode=0'));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame([2001], $this->orders->paidOrders);
+    }
+
+    public function testTestModeRejectsACallbackWithoutTestLivemode(): void
+    {
+        $processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders, null, null, true);
+
+        $missing = $processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+        $live = $processor->process($this->signedGet($this->confirmed('uuid-2', '100.000000') . '&livemode=1'));
+
+        $this->assertSame(400, $missing->httpStatus);
+        $this->assertSame('live_callback_in_test_mode', $missing->reason);
+        $this->assertSame('live_callback_in_test_mode', $live->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([], $this->store->events);
+    }
+
+    public function testTestModeStillRequiresAValidSignature(): void
+    {
+        $other = TestKeyPair::generate();
+        $processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders, null, null, true);
+        $uri = self::PATH . '&' . $this->confirmed('uuid-1', '100.000000') . '&livemode=0';
+
+        $outcome = $processor->process(new CallbackRequest('GET', $uri, '', '', $other->sign(self::ORIGIN . $uri)));
+
+        $this->assertSame(401, $outcome->httpStatus);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
     private function confirmed(string $uuid, string $value): string
     {
         return http_build_query([

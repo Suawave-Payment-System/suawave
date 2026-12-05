@@ -156,7 +156,7 @@ def render_readme(listing, text):
     long_text = '\n\n'.join(field(listing, 'wordpress', 'long'))
     bullets = '\n'.join('* ' + f for f in field(listing, 'wordpress', 'features'))
     description_body = '%s\n\nFeatures:\n\n%s\n\n' % (long_text, bullets)
-    text = sub_once(r'(== Description ==\n\n).*?(?== External service =)', lambda m: m.group(1) + description_body, text, re.S)
+    text = sub_once(r'(== Description ==\n\n).*?(?== External services =)', lambda m: m.group(1) + description_body, text, re.S)
     faq = faq_readme(field(listing, 'wordpress', 'faq'))
     text = sub_once(r'(== Frequently Asked Questions ==\n\n).*?(?=\n== Changelog ==)', lambda m: m.group(1) + faq + '\n', text, re.S)
     changelog = '\n\n'.join('= %s =\n%s' % (c['version'], '\n'.join('* ' + n for n in c['notes'])) for c in listing['product']['changelog'])

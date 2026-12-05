@@ -10,7 +10,7 @@
  * Author URI: https://suawave.com
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain: suawave-payment
+ * Text Domain: suawave-payments
  * WC requires at least: 8.0
  * WC tested up to: 11.2
  */

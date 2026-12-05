@@ -19,6 +19,27 @@ namespace {
     {
         private const WOOCOMMERCE_REGISTER_TYPES_PRIORITY = 5;
 
+        public function testRequestHeadersAreUnslashedAndSanitized(): void
+        {
+            $server = $_SERVER;
+            try {
+                $_SERVER = [
+                    'REQUEST_METHOD' => '<b>POST</b>',
+                    'REQUEST_URI' => '/?suawave_callback=1',
+                    'CONTENT_TYPE' => addslashes('<b>application/json</b>; charset="UTF-8"'),
+                    'HTTP_X_CA_SIGNATURE' => '<b>abc+/=</b>',
+                ];
+                self::assertSame([
+                    'POST', '/?suawave_callback=1', 'raw body',
+                    'application/json; charset="UTF-8"', 'abc+/=',
+                ], CallbackEndpoint::requestArguments('raw body'));
+                $_SERVER = [];
+                self::assertSame(['', '', 'raw body', '', ''], CallbackEndpoint::requestArguments('raw body'));
+            } finally {
+                $_SERVER = $server;
+            }
+        }
+
         public function testHandlerRunsAfterWooCommerceRegistersOrderTypes(): void
         {
             $GLOBALS['suawave_test_actions'] = [];

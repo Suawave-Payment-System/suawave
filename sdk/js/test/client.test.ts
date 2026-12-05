@@ -8,7 +8,10 @@ import {
   MalformedResponseError,
   NetworkError,
   RateLimitError,
+  defaultBaseUrl,
+  testBaseUrl,
 } from '../src/index.js';
+import type { FetchLike } from '../src/index.js';
 import { paymentFixture, sendJson, startServer } from './server.js';
 import type { Responder, TestServer } from './server.js';
 
@@ -98,7 +101,7 @@ describe('merchant operations', () => {
 
   it('listNetworks and listFees return typed lists', async () => {
     const networks = { data: [{ network: 'TRON', display_name: 'Tron', paused: false, assets: [{ asset: 'USDT', contract_address: 'T1', decimals: 6, min_amount: '10.000000', max_amount: '100000.000000' }] }] };
-    const fees = { data: [{ network: 'TRON', asset: 'USDT', decimals: 6, profile_id: 'p', scope: 'default', service_fee_bps: 50, minimum_service_fee: '0.500000', network_fee_mode: 'fixed', network_fee: '1.000000', effective_from: '2026-10-01T00:00:00Z' }] };
+    const fees = { data: [{ network: 'TRON', asset: 'USDT', decimals: 6, profile_id: 'p', scope: 'default', service_fee_bps: 50, minimum_service_fee: '0.050000', network_fee_mode: 'fixed', network_fee: '1.000000', effective_from: '2026-10-01T00:00:00Z' }] };
     const { server, client } = await clientFor((request, response) => sendJson(response, 200, request.url === '/v1/networks' ? networks : fees));
     const networkList = await client.listNetworks();
     const feeList = await client.listFees();
@@ -116,6 +119,29 @@ describe('merchant operations', () => {
 
 describe('public operations', () => {
   const publicOk = (body: object): Responder => (_, response) => sendJson(response, 200, { status: 'success', ...body });
+
+  for (const symbol of ['usdt', 'usdc']) {
+    const ticker = `erc20/${symbol}`;
+    it(`${ticker} preserves six decimal amounts through public create and info`, async () => {
+      const { server, client } = await clientFor(publicOk({
+        address_in: '0xDeposit', address_out: '0xPayout', callback_url: 'https://shop.example/hook',
+        coin: symbol.toUpperCase(), ticker, minimum_transaction_coin: '10.000001',
+      }), null);
+      const created = await client.publicCreate({ ticker, callback: 'https://shop.example/hook', address: '0xPayout' });
+      const info = await client.publicInfo(ticker);
+      assert.equal(created.minimum_transaction_coin, '10.000001');
+      assert.equal(info.minimum_transaction_coin, '10.000001');
+      assert.equal(info.ticker, ticker);
+      assert.equal(server.requests[0]!.url.split('?')[0], `/${ticker}/create/`);
+      assert.equal(server.requests[1]!.url, `/${ticker}/info/`);
+      assert.equal(server.requests[0]!.headers['authorization'], undefined);
+    });
+
+    it(`${ticker} reports a disabled gateway ticker`, async () => {
+      const { client } = await clientFor((_, response) => sendJson(response, 400, { status: 'error', error: 'Invalid ticker' }), null);
+      await assert.rejects(client.publicInfo(ticker), (error: unknown) => error instanceof ApiError && error.message === 'Invalid ticker');
+    });
+  }
 
   it('publicCreate keeps the slash in the ticker and sends flags without auth', async () => {
     const { server, client } = await clientFor(
@@ -182,6 +208,101 @@ describe('public operations', () => {
     const { client } = await clientFor(publicOk({}), null);
     await assert.rejects(client.publicInfo('usdt/'), GatewayError);
     await assert.rejects(client.publicInfo(''), GatewayError);
+  });
+});
+
+describe('test mode', () => {
+  const publicOk = (body: object): Responder => (_, response) => sendJson(response, 200, { status: 'success', ...body });
+
+  function recordingFetch(urls: string[]): FetchLike {
+    return async (input) => {
+      urls.push(input);
+      return new Response(JSON.stringify({ status: 'success', pubkey: 'k' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+  }
+
+  it('selects the test host only when testMode is set and no baseUrl is given', async () => {
+    const urls: string[] = [];
+    await new GatewayClient({ fetch: recordingFetch(urls) }).publicCallbackKey();
+    await new GatewayClient({ fetch: recordingFetch(urls), testMode: true }).publicCallbackKey();
+    await new GatewayClient({ fetch: recordingFetch(urls), testMode: false }).publicCallbackKey();
+    await new GatewayClient({ fetch: recordingFetch(urls), testMode: true, baseUrl: 'https://gateway.example/' }).publicCallbackKey();
+    assert.deepEqual(urls, [
+      `${defaultBaseUrl}/pubkey/`,
+      `${testBaseUrl}/pubkey/`,
+      'https://api.suawave.com/pubkey/',
+      'https://gateway.example/pubkey/',
+    ]);
+    assert.equal(testBaseUrl, 'https://testapi.suawave.com');
+  });
+
+  it('simulateDeposit posts query parameters without a body or auth', async () => {
+    const { server, client } = await clientFor((_, response) => sendJson(response, 200, {
+      status: 'success', ticker: 'trc20/usdt', address_in: 'TIn', txid_in: 'mock-tx-1', value_coin: '25.5',
+      minimum_transaction_coin: '10.000000', forwarded: '0', livemode: '0',
+    }));
+    const deposit = await client.simulateDeposit('trc20/usdt', { callback: 'https://shop.example/hook?order=1', value: '25.5' });
+    assert.equal(deposit.txid_in, 'mock-tx-1');
+    assert.equal(deposit.forwarded, '0');
+    assert.equal(deposit.livemode, '0');
+    const request = server.requests[0]!;
+    assert.equal(request.method, 'POST');
+    assert.equal(request.url, '/test_helpers/trc20/usdt/deposit/?callback=https%3A%2F%2Fshop.example%2Fhook%3Forder%3D1&value=25.5');
+    assert.equal(request.body, '');
+    assert.equal(request.headers['authorization'], undefined);
+    assert.equal(request.headers['content-type'], undefined);
+  });
+
+  it('simulateDeposit omits value to use the minimum', async () => {
+    const { server, client } = await clientFor(publicOk({ forwarded: '1', livemode: '0' }), null);
+    await client.simulateDeposit('bep20/usdt', { callback: 'https://shop.example/hook' });
+    assert.equal(server.requests[0]!.url, '/test_helpers/bep20/usdt/deposit/?callback=https%3A%2F%2Fshop.example%2Fhook');
+  });
+
+  it('simulateDeposit maps 404 and 429', async () => {
+    const { client } = await clientFor((request, response) => {
+      if (request.url.includes('missing')) {
+        sendJson(response, 404, { status: 'error', error: 'no order for this callback' });
+      } else {
+        sendJson(response, 429, { status: 'error', error: 'rate limited' }, { 'Retry-After': '3' });
+      }
+    }, null);
+    await assert.rejects(
+      client.simulateDeposit('trc20/usdt', { callback: 'https://shop.example/missing' }),
+      (error: unknown) => error instanceof ApiError && error.status === 404 && error.message === 'no order for this callback',
+    );
+    await assert.rejects(
+      client.simulateDeposit('trc20/usdt', { callback: 'https://shop.example/busy' }),
+      (error: unknown) => error instanceof RateLimitError && error.retryAfterSeconds === 3,
+    );
+  });
+
+  it('testDeposits lists simulated deposits', async () => {
+    const { server, client } = await clientFor((_, response) => sendJson(response, 200, {
+      status: 'success', ticker: 'trc20/usdt', address_in: 'TIn', livemode: '0',
+      deposits: [
+        { txid_in: 'a', value_coin: '25.5', state: 'forwarded', txid_out: 'b', seen_at: '2026-11-21T10:00:00Z' },
+        { txid_in: 'c', value_coin: '1', state: 'below_minimum', seen_at: '2026-11-21T10:05:00Z' },
+      ],
+    }), null);
+    const result = await client.testDeposits('trc20/usdt', 'https://shop.example/hook');
+    assert.equal(result.livemode, '0');
+    assert.equal(result.deposits.length, 2);
+    assert.equal(result.deposits[0]!.txid_out, 'b');
+    assert.equal(result.deposits[1]!.state, 'below_minimum');
+    assert.equal(result.deposits[1]!.txid_out, undefined);
+    assert.equal(server.requests[0]!.method, 'GET');
+    assert.equal(server.requests[0]!.url, '/test_helpers/trc20/usdt/deposits/?callback=https%3A%2F%2Fshop.example%2Fhook');
+  });
+
+  it('test helpers validate before sending', async () => {
+    const { server, client } = await clientFor(publicOk({}), null);
+    await assert.rejects(client.simulateDeposit('trc20/usdt', { callback: '' }), GatewayError);
+    await assert.rejects(client.simulateDeposit('trc20//usdt', { callback: 'https://shop.example/hook' }), GatewayError);
+    await assert.rejects(client.simulateDeposit('trc20/usdt', { callback: 'https://shop.example/hook', value: 1 as unknown as string }), InvalidAmountError);
+    await assert.rejects(client.testDeposits('trc20/usdt', ''), GatewayError);
+    await assert.rejects(client.testDeposits('', 'https://shop.example/hook'), GatewayError);
+    assert.equal(server.requests.length, 0);
   });
 });
 

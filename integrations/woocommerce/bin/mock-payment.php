@@ -178,10 +178,13 @@ $origin = 'http://' . $host . ':' . $port;
 
 echo "1. fetching the callback public key from $baseUrl/pubkey/\n";
 [$status, $raw] = httpGet($baseUrl . '/pubkey/');
-$publicKey = json_decode($raw, true)['pubkey'] ?? '';
+$keyAnswer = json_decode($raw, true);
+$publicKey = $keyAnswer['pubkey'] ?? '';
+$testMode = ($keyAnswer['livemode'] ?? null) === '0';
 if ($status !== 200 || !is_string($publicKey) || !CallbackVerifier::isUsableKey($publicKey)) {
     failWith("no usable RSA public key from /pubkey/ (HTTP $status)");
 }
+echo '   ' . ($testMode ? 'test environment (livemode=0): only test callbacks are accepted' : 'live environment: test callbacks are refused') . "\n";
 
 $server = @stream_socket_server('tcp://' . $host . ':' . $port, $errorCode, $errorText);
 if ($server === false) {
@@ -210,7 +213,7 @@ echo '   qr code: ' . ($qr === null ? 'not available' : strlen($qr) . ' bytes of
 $orders = new ScriptOrders();
 $orders->order = ['nonce' => $nonce, 'address' => $created['address_in'], 'coin' => str_replace('/', '_', $ticker), 'amount' => $amount];
 $orders->totals = Totals::empty();
-$handler = new CallbackHandler($publicKey, $origin, new CallbackProcessor($orders, $orders, $orders));
+$handler = new CallbackHandler($publicKey, $origin, new CallbackProcessor($orders, $orders, $orders), $testMode);
 
 if (option($options, 'control-url') !== '') {
     $decimals = (int) option($options, 'decimals', '6');

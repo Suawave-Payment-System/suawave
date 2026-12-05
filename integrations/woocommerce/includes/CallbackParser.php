@@ -28,12 +28,14 @@ final class CallbackParser
         if (!is_array($decoded)) {
             return null;
         }
+        $fields = [];
         foreach ($decoded as $name => $value) {
             if (!is_string($name) || !is_string($value)) {
                 return null;
             }
+            $fields[$name] = sanitize_text_field($value);
         }
-        return $decoded;
+        return $fields;
     }
 
     private static function parsePairs(string $encoded): ?array
@@ -49,7 +51,7 @@ final class CallbackParser
             if (array_key_exists($name, $pairs)) {
                 return null;
             }
-            $pairs[$name] = $value;
+            $pairs[$name] = sanitize_text_field($value);
         }
         return $pairs;
     }

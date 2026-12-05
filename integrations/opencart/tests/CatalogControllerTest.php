@@ -12,6 +12,7 @@ use Suawave\OpenCartOrderGateway;
 use Suawave\PaymentRecord;
 use Suawave\PaymentStore;
 use Suawave\SignatureVerifier;
+use Suawave\TestMode;
 use Suawave\Tests\Support\CheckoutModel;
 use Suawave\Tests\Support\Config;
 use Suawave\Tests\Support\Language;
@@ -185,6 +186,90 @@ final class CatalogControllerTest extends TestCase
         $this->assertSame([], $this->order->history);
     }
 
+    public function testConfirmWithTestModeOffUsesTheConfiguredBaseUrlAndNoTestNote(): void
+    {
+        $this->order->statusId = 0;
+        $transport = $this->transport([$this->answer('TA', time() + 3600)]);
+
+        $this->confirm(['payment_suawave_test_mode' => '0']);
+
+        $this->assertStringStartsWith('https://api.example/trc20/usdt/create/?', $transport->requested[0]);
+        $this->assertStringNotContainsString('test-mode', $this->order->history[0]['comment']);
+    }
+
+    public function testConfirmInTestModeUsesTheTestEnvironmentAndMarksTheOrder(): void
+    {
+        $this->order->statusId = 0;
+        $transport = $this->transport([$this->answer('TA', time() + 3600)]);
+
+        $json = $this->confirm(['payment_suawave_test_mode' => '1']);
+
+        $this->assertSame('TA', $json['address']);
+        $this->assertStringStartsWith(TestMode::BASE_URL . '/trc20/usdt/create/?', $transport->requested[0]);
+        $this->assertStringStartsWith('Suawave test-mode order, no real funds. Pay before ', $this->order->history[0]['comment']);
+        $this->assertTrue($this->order->history[0]['notify']);
+    }
+
+    public function testCallbackInTestModeVerifiesWithTheTestKeyAndNeedsLivemodeZero(): void
+    {
+        $record = $this->awaitingAttempt();
+        $live = TestKeyPair::generate();
+        $config = [
+            'payment_suawave_test_mode' => '1',
+            'payment_suawave_public_key' => $live->publicPem,
+            'payment_suawave_test_public_key' => $this->pair->publicPem,
+        ];
+
+        $this->assertSame(401, $this->deliverToController($config, $live, $record, 'uuid-a', ['livemode' => '0']));
+        $this->assertSame(400, $this->deliverToController($config, $this->pair, $record, 'uuid-b', []));
+        $this->assertSame(self::PENDING, $this->order->statusId);
+        $this->assertSame(200, $this->deliverToController($config, $this->pair, $record, 'uuid-c', ['livemode' => '0']));
+        $this->assertSame(self::PAID, $this->order->statusId);
+    }
+
+    public function testCallbackWithTestModeOffVerifiesWithTheLiveKeyAndRefusesLivemodeZero(): void
+    {
+        $record = $this->awaitingAttempt();
+        $test = TestKeyPair::generate();
+        $config = [
+            'payment_suawave_test_mode' => '0',
+            'payment_suawave_public_key' => $this->pair->publicPem,
+            'payment_suawave_test_public_key' => $test->publicPem,
+        ];
+
+        $this->assertSame(401, $this->deliverToController($config, $test, $record, 'uuid-a', ['livemode' => '0']));
+        $this->assertSame(400, $this->deliverToController($config, $this->pair, $record, 'uuid-b', ['livemode' => '0']));
+        $this->assertSame(self::PENDING, $this->order->statusId);
+        $this->assertSame(200, $this->deliverToController($config, $this->pair, $record, 'uuid-c', []));
+        $this->assertSame(self::PAID, $this->order->statusId);
+    }
+
+    private function awaitingAttempt(): PaymentRecord
+    {
+        $record = new PaymentRecord(55, bin2hex(random_bytes(16)), 'trc20/usdt', 'TA', 'TPayout', '25.00', '10.000000', '0', PaymentRecord::AWAITING, time() + 3600);
+        $this->store->save($record);
+        return $record;
+    }
+
+    private function deliverToController(array $config, TestKeyPair $signer, PaymentRecord $record, string $uuid, array $extra): int
+    {
+        $uri = self::PATH . '&' . http_build_query([
+            'order' => '55', 'nonce' => $record->nonce, 'uuid' => $uuid,
+            'address_in' => $record->addressIn, 'address_out' => 'TPayout', 'coin' => 'trc20_usdt',
+            'pending' => '0', 'value_coin' => '25.000000',
+        ] + $extra);
+        $server = $_SERVER;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = $uri;
+        $_SERVER['HTTP_X_CA_SIGNATURE'] = $signer->sign(self::ORIGIN . $uri);
+        try {
+            $this->controller($config)->callback();
+            return (int) http_response_code();
+        } finally {
+            $_SERVER = $server;
+        }
+    }
+
     private function expiredAttempt(): PaymentRecord
     {
         $record = new PaymentRecord(55, bin2hex(random_bytes(16)), 'trc20/usdt', 'TA', 'TPayout', '25.00', '10.000000', '0', PaymentRecord::AWAITING, time() - 60);
@@ -199,9 +284,9 @@ final class CatalogControllerTest extends TestCase
         return $transport;
     }
 
-    private function confirm(): array
+    private function confirm(array $config = []): array
     {
-        $this->controller()->confirm();
+        $this->controller($config)->confirm();
         return json_decode($this->response->output, true);
     }
 
@@ -211,7 +296,7 @@ final class CatalogControllerTest extends TestCase
         return json_decode($this->response->output, true);
     }
 
-    private function controller(): TestableCatalogController
+    private function controller(array $config = []): TestableCatalogController
     {
         $registry = new Registry();
         $this->response = new Response();
@@ -229,10 +314,11 @@ final class CatalogControllerTest extends TestCase
             'payment_suawave_base_url' => 'https://api.example',
             'config_timezone' => 'UTC',
             'config_language' => 'en-gb',
-        ]));
+        ] + $config));
         $registry->set('language', new Language([
             'text_pay_before' => 'Pay before %s.',
             'text_closed' => 'The payment window for order %s closed on %s.',
+            'text_test_order' => 'Suawave test-mode order, no real funds.',
         ]));
         $registry->set('session', new Session(['order_id' => 55, 'payment_method' => ['code' => 'suawave.suawave']]));
         $registry->set('response', $this->response);

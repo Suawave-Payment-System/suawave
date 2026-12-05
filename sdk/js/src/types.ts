@@ -238,6 +238,47 @@ export interface PublicConvertResponse {
 export interface PublicKeyResponse {
   status: 'success';
   pubkey: string;
+  livemode?: '0';
+}
+
+export interface SimulateDepositParams {
+  callback: string;
+  value?: DecimalString;
+}
+
+export interface SimulateDepositResponse {
+  status: 'success';
+  ticker: string;
+  address_in: string;
+  txid_in: string;
+  value_coin: DecimalString;
+  minimum_transaction_coin: DecimalString;
+  forwarded: '0' | '1';
+  livemode: '0';
+}
+
+export type TestDepositState =
+  | 'pending'
+  | 'confirming'
+  | 'forwarding'
+  | 'forwarded'
+  | 'below_minimum'
+  | (string & {});
+
+export interface TestDeposit {
+  txid_in: string;
+  value_coin: DecimalString;
+  state: TestDepositState;
+  txid_out?: string;
+  seen_at: string;
+}
+
+export interface TestDepositsResponse {
+  status: 'success';
+  ticker: string;
+  address_in: string;
+  livemode: '0';
+  deposits: TestDeposit[];
 }
 
 export type WebhookEventType =
@@ -278,6 +319,7 @@ export interface PublicCallbackBase {
   txid_in: string;
   coin: string;
   price?: DecimalString;
+  livemode?: '0';
 }
 
 export interface PublicPendingCallback extends PublicCallbackBase {

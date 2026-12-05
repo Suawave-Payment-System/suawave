@@ -11,7 +11,8 @@ class CallbackRequest
         public readonly string $fullUrl,
         public readonly string $rawBody,
         public readonly string $contentType,
-        public readonly string $signature
+        public readonly string $signature,
+        public readonly bool $testMode = false
     ) {
     }
 }

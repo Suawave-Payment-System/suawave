@@ -12,7 +12,8 @@ $_['text_paid'] = 'Payment confirmed.';
 $_['text_pay'] = 'Pay with Suawave';
 $_['text_deadline'] = 'Pay before';
 $_['text_pay_before'] = 'Pay before %s.';
-$_['text_closed'] = 'The payment window for order %s closed on %s. Do not send funds to the old address. Please contact the shop.';
+$_['text_test_order'] = 'Suawave test-mode order: paid on the Suawave test environment, no real funds.';
+$_['text_closed'] ='The payment window for order %s closed on %s. Do not send funds to the old address. Please contact the shop.';
 
 $_['error_order'] = 'Your order could not be found.';
 $_['error_method'] = 'Suawave payment is not the selected payment method.';

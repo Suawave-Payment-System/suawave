@@ -19,29 +19,36 @@ final class CallbackEndpoint
 
     public static function maybeHandle(): void
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Server-to-server callbacks have no WordPress nonce; the RSA signature authenticates the request.
         if (!isset($_GET['suawave_callback'])) {
             return;
         }
-        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
-        $query = CallbackParser::parseQuery($requestUri);
+        $request = self::requestArguments((string) file_get_contents('php://input'));
+        $query = CallbackParser::parseQuery($request[1]) ?? [];
         global $wpdb;
         $store = CallbackProcessor::sourceOf($query) === 'wp' ? new WpInvoiceStore() : new WooOrderStore();
         $handler = new CallbackHandler(
-            Settings::get('callback_public_key'),
+            Settings::callbackPublicKey(),
             Settings::trustedOrigin(),
-            new CallbackProcessor($store, new WpLedger($wpdb), new WpOrderLock($wpdb))
+            new CallbackProcessor($store, new WpLedger($wpdb), new WpOrderLock($wpdb)),
+            Settings::testMode()
         );
-        $result = $handler->handle(
-            (string) ($_SERVER['REQUEST_METHOD'] ?? ''),
-            $requestUri,
-            (string) file_get_contents('php://input'),
-            (string) ($_SERVER['CONTENT_TYPE'] ?? ''),
-            (string) ($_SERVER['HTTP_X_CA_SIGNATURE'] ?? '')
-        );
+        $result = $handler->handle(...$request);
         status_header($result->status);
         nocache_headers();
         header('Content-Type: text/plain; charset=utf-8');
         echo esc_html($result->body);
         exit;
+    }
+
+    public static function requestArguments(string $rawBody): array
+    {
+        return [
+            sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')),
+            esc_url_raw(wp_unslash($_SERVER['REQUEST_URI'] ?? '')),
+            $rawBody,
+            sanitize_text_field(wp_unslash($_SERVER['CONTENT_TYPE'] ?? '')),
+            sanitize_text_field(wp_unslash($_SERVER['HTTP_X_CA_SIGNATURE'] ?? '')),
+        ];
     }
 }

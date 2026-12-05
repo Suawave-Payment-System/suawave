@@ -262,6 +262,27 @@ final class AttemptLifecycleTest extends TestCase
         $this->assertSame([], $this->orders->labels);
     }
 
+    public function testTestModeOrderGetsOneTestModeNote(): void
+    {
+        $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]), null, true);
+        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $service->attachOrder($first, 55);
+        $this->now = strtotime(self::FIRST) + 1;
+        $service->begin(7, '25.00');
+
+        $this->assertSame([[55, CheckoutService::TEST_ORDER_NOTE]], $this->orders->notes);
+        $this->assertStringContainsString('test-mode', CheckoutService::TEST_ORDER_NOTE);
+        $this->assertStringContainsString('no real funds', CheckoutService::TEST_ORDER_NOTE);
+    }
+
+    public function testLiveModeOrderGetsNoTestModeNote(): void
+    {
+        $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST)]));
+        $service->attachOrder($service->begin(7, '25.00'), 55);
+
+        $this->assertSame([], $this->orders->notes);
+    }
+
     private function renewedOrder(): array
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
@@ -270,7 +291,7 @@ final class AttemptLifecycleTest extends TestCase
         return [$first, $service->begin(7, '25.00')];
     }
 
-    private function service(HttpTransport $transport, ?PaymentLabel $labels = null): CheckoutService
+    private function service(HttpTransport $transport, ?PaymentLabel $labels = null, bool $testMode = false): CheckoutService
     {
         return new CheckoutService(
             new GatewayClient('https://api.example', $transport),
@@ -280,7 +301,8 @@ final class AttemptLifecycleTest extends TestCase
             'https://shop.example/cb',
             fn (): int => $this->now,
             $this->orders,
-            $labels
+            $labels,
+            $testMode
         );
     }
 

@@ -265,6 +265,54 @@ namespace Magento\Framework\App {
             public function getParam($key, $defaultValue = null);
         }
     }
+
+    if (!interface_exists(CacheInterface::class, false)) {
+        interface CacheInterface
+        {
+            public function load($identifier);
+
+            public function save($data, $identifier, $tags = [], $lifeTime = null);
+        }
+    }
+}
+
+namespace Magento\Framework\Notification {
+    if (!interface_exists(MessageInterface::class, false)) {
+        interface MessageInterface
+        {
+            public const SEVERITY_CRITICAL = 1;
+            public const SEVERITY_MAJOR = 2;
+            public const SEVERITY_MINOR = 3;
+            public const SEVERITY_NOTICE = 4;
+
+            public function getIdentity();
+
+            public function isDisplayed();
+
+            public function getText();
+
+            public function getSeverity();
+        }
+    }
+}
+
+namespace Magento\Framework\Event {
+    if (!interface_exists(ObserverInterface::class, false)) {
+        interface ObserverInterface
+        {
+            public function execute(Observer $observer);
+        }
+    }
+
+    if (!class_exists(Observer::class, false)) {
+        class Observer extends \Magento\Framework\DataObject
+        {
+            public function getEvent()
+            {
+                return $this->getData('event');
+            }
+        }
+    }
 }
 
 namespace Magento\Framework\App\Config {

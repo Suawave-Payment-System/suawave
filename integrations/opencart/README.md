@@ -31,7 +31,7 @@ The Installer route (Extensions > Extensions > Payments > Uninstall, then Instal
 | Setting | Meaning |
 |---|---|
 | Gateway API base URL | For example `https://api.suawave.com`. No trailing path. |
-| Asset and chain (ticker) | Lowercase ticker with the slash, for example `trc20/usdt` or `bep20/usdt`. |
+| Asset and chain (ticker) | Lowercase ticker with the slash, for example `trc20/usdt` or `bep20/usdt`. Use only tickers enabled by your gateway. |
 | Payout address | Where the gateway forwards the funds. Immutable per ticker and callback once created. |
 | Callback public key | The gateway's RSA public key (PEM, at least 2048 bits). Leave empty and save: the extension fetches it from `GET /pubkey/` and stores it. Paste it yourself if you want to pin it. Saving fails if the key is unparseable, not RSA or shorter than 2048 bits. |
 | Shop public origin | The `https://` origin exactly as the gateway reaches your shop, for example `https://shop.example`. Callback signatures cover the full URL, so this must match what the gateway called. |
@@ -39,8 +39,20 @@ The Installer route (Extensions > Extensions > Payments > Uninstall, then Instal
 | Order status while waiting | Status set when the customer starts the payment. |
 | Order status after payment | Status set when the confirmed callback arrives. The default is the status named Processing; if the shop has none, the first `config_processing_status` entry. |
 | Status, sort order | As for any payment method. |
+| Test mode | Off by default. When on, the extension talks to `https://testapi.suawave.com` (fixed, the base URL above is ignored) and verifies callbacks with the test callback public key. See "Test mode" below. |
+| Test callback public key | The test environment's RSA public key (PEM): copy the `pubkey` field of `https://testapi.suawave.com/pubkey/`. It differs from the live key. Leave empty and save with test mode on: the extension fetches it from the test environment and stores it. Saving fails if the key is unusable or equal to the live key. Used only while test mode is on. |
 
 The page shows the callback endpoint of your shop (`index.php?route=extension/suawave/payment/suawave.callback`). You do not register it anywhere: the extension passes a callback URL with the order id and a random nonce when it creates each address.
+
+## Test mode
+
+The test environment `https://testapi.suawave.com` serves the same public API on mock chains: no real money moves and it signs callbacks with its own key. Every test-environment answer and callback carries `livemode=0`; production callbacks carry no `livemode` field.
+
+- Test mode on: addresses are created on `https://testapi.suawave.com`, callbacks are verified with the test callback public key, and a callback without `livemode=0` is refused with HTTP 400 (`live_callback_in_test_mode`) and never marks an order paid. The order history entry written when the customer starts the payment begins with "Suawave test-mode order: paid on the Suawave test environment, no real funds." The settings page shows a warning while test mode is on.
+- Test mode off: the configured base URL and the live callback public key are used exactly as before, and a callback carrying `livemode=0` is refused with HTTP 400 (`test_callback_in_live_mode`) even when its signature is valid.
+- The signature check runs first in both modes; the `livemode` check comes right after it, before any order is read.
+- Simulate a deposit for a test order with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>` (the order's callback URL is `<shop public origin>/index.php?route=extension/suawave/payment/suawave.callback&order=<order id>&nonce=<nonce>`, with the nonce from that order's row in `suawave_payment`; URL-encode it as the `callback` value). The signed pending and confirmed callbacks then arrive as for a real payment.
+- Turn test mode off before taking real payments. Orders started in test mode cannot be completed by live callbacks, and the other way round.
 
 ## How a payment runs
 
@@ -96,7 +108,9 @@ They also drive the payment window through `CheckoutService`, `CallbackProcessor
 
 `CatalogControllerTest` drives the real catalog controller (`confirm()` and `status()`) with small OpenCart stubs for the registry, loader, config, order model and `addHistory()`: a payment right after the renewal or during its create request keeps the paid status, and no history is written for a paid order.
 
-Not covered without a store: the admin controller and language files, real MySQL locking and SQL execution, and the checkout JavaScript (the template is only checked textually).
+Test mode is covered by `CallbackProcessorTest` (a `livemode=0` callback refused in live mode, a callback without it refused in test mode, signature checked first), `CatalogControllerTest` (the testapi base URL, the test-mode history entry and the key used per mode) and `AdminTestModeTest` (saving fetches and validates the test key, the settings notice).
+
+Not covered without a store: the rest of the admin controller and language files, real MySQL locking and SQL execution, and the checkout JavaScript (the template is only checked textually).
 
 ## Mock-mode end-to-end script
 

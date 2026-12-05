@@ -6,6 +6,8 @@ namespace Suawave;
 
 final class CheckoutService
 {
+    public const TEST_ORDER_NOTE = 'Suawave test-mode order: the payment address was created on the test environment https://testapi.suawave.com (mock chains), no real funds are involved.';
+
     public function __construct(
         private readonly GatewayClient $client,
         private readonly PaymentStore $store,
@@ -14,7 +16,8 @@ final class CheckoutService
         private readonly string $callbackBaseUrl,
         private $clock = null,
         private readonly ?OrderGateway $orders = null,
-        private readonly ?PaymentLabel $labels = null
+        private readonly ?PaymentLabel $labels = null,
+        private readonly bool $testMode = false
     ) {
     }
 
@@ -85,6 +88,9 @@ final class CheckoutService
             $fresh = CartAttempts::byAddress($this->store->lockCart($record->cartId), $record->addressIn) ?? $record;
             $attached = $fresh->withOrder($orderId);
             $this->store->save($attached);
+            if ($this->testMode && $this->orders !== null && $fresh->orderId !== $orderId) {
+                $this->orders->addNote($orderId, self::TEST_ORDER_NOTE);
+            }
             return $attached;
         });
     }

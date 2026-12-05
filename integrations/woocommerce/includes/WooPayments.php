@@ -30,7 +30,7 @@ final class WooPayments
         );
     }
 
-    public function open(\WC_Order $order, GatewayClient $client, string $ticker, string $payoutAddress, string $amount): string
+    public function open(\WC_Order $order, GatewayClient $client, string $ticker, string $payoutAddress, string $amount, bool $testMode = false): string
     {
         $orderId = (string) $order->get_id();
         if ($order->is_paid()) {
@@ -43,6 +43,7 @@ final class WooPayments
             $amount,
             static fn (string $nonce): string => Settings::callbackUrl('woo', $orderId, $nonce)
         );
+        $attempt['test_mode'] = $testMode;
         $renewed = $this->lock->transactional(
             self::lockKey($orderId),
             fn (Totals $totals): array => [$this->store->renew($orderId, $attempt, $totals), $totals]

@@ -215,6 +215,20 @@ final class PaymentAttemptTest extends TestCase
         $this->assertFalse($this->store->load('55', self::OLD_NONCE)->current);
     }
 
+    public function testTestModeAttemptMarksTheOrderOnceAndLiveAttemptDoesNot(): void
+    {
+        $this->renew();
+        $this->assertSame([], $this->notesLike('Suawave test-mode order'));
+        $this->assertArrayNotHasKey(WooOrderStore::TEST_MODE, FakeWoo::order(self::ORDER)->meta);
+
+        $this->payments()->open(FakeWoo::order(self::ORDER), $this->client(), 'trc20/usdt', 'TPayout', '100.00', true);
+        $this->payments()->open(FakeWoo::order(self::ORDER), $this->client(), 'trc20/usdt', 'TPayout', '100.00', true);
+        $this->assertSame([WooOrderStore::TEST_MODE_NOTE], $this->notesLike('Suawave test-mode order'));
+        $this->assertStringContainsString('No real funds', WooOrderStore::TEST_MODE_NOTE);
+        $this->assertSame('yes', FakeWoo::order(self::ORDER)->meta[WooOrderStore::TEST_MODE]);
+        $this->assertArrayNotHasKey('test_mode', FakeWoo::order(self::ORDER)->meta[WooOrderStore::PREVIOUS_ATTEMPTS][0]);
+    }
+
     public function testRenewalWritesHappenInsideTheOrderLock(): void
     {
         $this->payments()->closeIfExpired((string) self::ORDER, self::DEADLINE + 10);

@@ -54,7 +54,15 @@ namespace Suawave\Tests\Support {
             $this->registry->set('model_' . str_replace('/', '_', $route), $this->models[$route]);
         }
 
+        public array $views = [];
+
         public function view(string $route, array $data = []): string
+        {
+            $this->views[$route] = $data;
+            return '';
+        }
+
+        public function controller(string $route): string
         {
             return '';
         }

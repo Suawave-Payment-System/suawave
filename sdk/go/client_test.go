@@ -169,7 +169,7 @@ func TestListNetworksAndFees(t *testing.T) {
 		case "/v1/networks":
 			writeJSON(w, 200, `{"data":[{"network":"TRON","display_name":"Tron","paused":false,"assets":[{"asset":"USDT","contract_address":"TR7","decimals":6,"min_amount":"10.000000","max_amount":"50000.000000"}]}]}`)
 		case "/v1/fees":
-			writeJSON(w, 200, `{"data":[{"network":"TRON","asset":"USDT","decimals":6,"profile_id":"7f9d0d3e-1111-4222-8333-444455556666","scope":"default","service_fee_bps":50,"minimum_service_fee":"1.000000","network_fee_mode":"fixed","network_fee":"2.000000","effective_from":"2026-10-01T00:00:00Z"}]}`)
+			writeJSON(w, 200, `{"data":[{"network":"TRON","asset":"USDT","decimals":6,"profile_id":"7f9d0d3e-1111-4222-8333-444455556666","scope":"default","service_fee_bps":50,"minimum_service_fee":"0.050000","network_fee_mode":"fixed","network_fee":"1.000000","effective_from":"2026-10-01T00:00:00Z"}]}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
@@ -179,7 +179,7 @@ func TestListNetworksAndFees(t *testing.T) {
 		t.Fatalf("%v %+v", err, networks)
 	}
 	fees, err := c.ListFees(t.Context())
-	if err != nil || len(fees) != 1 || fees[0].ServiceFeeBps != 50 || fees[0].NetworkFee != "2.000000" {
+	if err != nil || len(fees) != 1 || fees[0].ServiceFeeBps != 50 || fees[0].NetworkFee != "1.000000" {
 		t.Fatalf("%v %+v", err, fees)
 	}
 }
@@ -434,6 +434,106 @@ func TestPublicTickerValidation(t *testing.T) {
 		if _, err := c.PublicInfo(t.Context(), ticker); !errors.Is(err, ErrInvalidArgument) {
 			t.Fatalf("%q: got %v", ticker, err)
 		}
+	}
+}
+
+func TestSimulateDeposit(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/test_helpers/trc20/usdt/deposit/" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Content-Type") != "" || r.ContentLength > 0 {
+			t.Error("simulate deposit must be a keyless POST without a body")
+		}
+		q := r.URL.Query()
+		if q.Get("callback") != "https://shop.example/hook?order=1&n=2" || q.Get("value") != "25.5" {
+			t.Errorf("deposit query %v", q)
+		}
+		writeJSON(w, 200, `{"status":"success","ticker":"trc20/usdt","address_in":"TIn","txid_in":"mock-tx-1","value_coin":"25.5","minimum_transaction_coin":"10.000000","forwarded":"0","livemode":"0"}`)
+	})
+	dep, err := c.SimulateDeposit(t.Context(), "trc20/usdt", SimulateDepositParams{Callback: "https://shop.example/hook?order=1&n=2", Value: "25.5"})
+	if err != nil || dep.TxidIn != "mock-tx-1" || dep.AddressIn != "TIn" || dep.Forwarded != "0" || dep.Livemode != "0" || dep.MinimumTransactionCoin != "10.000000" {
+		t.Fatalf("%v %+v", err, dep)
+	}
+}
+
+func TestSimulateDepositDefaultValue(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := r.URL.Query()["value"]; ok {
+			t.Errorf("value must be omitted when empty: %v", r.URL.Query())
+		}
+		writeJSON(w, 200, `{"status":"success","ticker":"bep20/usdt","address_in":"0xIn","txid_in":"0xtx","value_coin":"10","minimum_transaction_coin":"10","forwarded":"1","livemode":"0"}`)
+	})
+	dep, err := c.SimulateDeposit(t.Context(), "bep20/usdt", SimulateDepositParams{Callback: "https://shop.example/hook"})
+	if err != nil || dep.Forwarded != "1" {
+		t.Fatalf("%v %+v", err, dep)
+	}
+}
+
+func TestSimulateDepositErrors(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("callback") {
+		case "https://shop.example/missing":
+			writeJSON(w, 404, `{"status":"error","error":"no order for this callback"}`)
+		default:
+			w.Header().Set("Retry-After", "3")
+			writeJSON(w, 429, `{"status":"error","error":"rate limited"}`)
+		}
+	})
+	_, err := c.SimulateDeposit(t.Context(), "trc20/usdt", SimulateDepositParams{Callback: "https://shop.example/missing"})
+	apiErr, ok := AsError(err)
+	if !ok || apiErr.Status != 404 || apiErr.Message != "no order for this callback" {
+		t.Fatalf("got %v", err)
+	}
+	_, err = c.SimulateDeposit(t.Context(), "trc20/usdt", SimulateDepositParams{Callback: "https://shop.example/busy"})
+	apiErr, ok = AsError(err)
+	if !ok || !apiErr.IsRateLimited() || apiErr.RetryAfter != 3*time.Second {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestTestDeposits(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/test_helpers/trc20/usdt/deposits/" || r.URL.Query().Get("callback") != "https://shop.example/hook" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.String())
+		}
+		writeJSON(w, 200, `{"status":"success","ticker":"trc20/usdt","address_in":"TIn","livemode":"0","deposits":[{"txid_in":"a","value_coin":"25.5","state":"forwarded","txid_out":"b","seen_at":"2026-11-21T10:00:00Z"},{"txid_in":"c","value_coin":"1","state":"below_minimum","seen_at":"2026-11-21T10:05:00Z"}]}`)
+	})
+	got, err := c.TestDeposits(t.Context(), "trc20/usdt", "https://shop.example/hook")
+	if err != nil || got.Livemode != "0" || len(got.Deposits) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if got.Deposits[0].State != "forwarded" || got.Deposits[0].TxidOut != "b" || !got.Deposits[0].SeenAt.Equal(time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v", got.Deposits[0])
+	}
+	if got.Deposits[1].State != "below_minimum" || got.Deposits[1].TxidOut != "" {
+		t.Fatalf("%+v", got.Deposits[1])
+	}
+}
+
+func TestTestHelpersValidateLocally(t *testing.T) {
+	c := newTestClient(t, func(http.ResponseWriter, *http.Request) { t.Error("request must not be sent") })
+	if _, err := c.SimulateDeposit(t.Context(), "trc20/usdt", SimulateDepositParams{}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := c.SimulateDeposit(t.Context(), "trc20//usdt", SimulateDepositParams{Callback: "https://shop.example/hook"}); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := c.TestDeposits(t.Context(), "trc20/usdt", ""); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := c.TestDeposits(t.Context(), "", "https://shop.example/hook"); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNewWithTestBaseURL(t *testing.T) {
+	c, err := New(TestBaseURL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.base.String() != "https://testapi.suawave.com" {
+		t.Fatalf("unexpected base: %s", c.base)
 	}
 }
 

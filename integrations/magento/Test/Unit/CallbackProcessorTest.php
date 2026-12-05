@@ -494,6 +494,90 @@ final class CallbackProcessorTest extends TestCase
         self::assertSame([], $this->ledger->applied);
     }
 
+    public function testTestCallbackIsRefusedWhileTestModeIsOff(): void
+    {
+        $response = $this->processor->handle($this->post($this->confirmedBody(['livemode' => '0'])));
+        self::assertSame(403, $response->status);
+        self::assertSame('test callback refused while test mode is off', $response->body);
+        self::assertSame([], $this->ledger->applied);
+        self::assertSame([], $this->events->seen);
+        self::assertFalse($this->ledger->payment->paid);
+    }
+
+    public function testSignedTestGetCallbackIsRefusedWhileTestModeIsOff(): void
+    {
+        $url = $this->callbackUrl() . '&' . http_build_query([
+            'uuid' => 'get-test', 'address_in' => Fixtures::ADDRESS, 'txid_in' => 'tx-get',
+            'coin' => 'trc20_usdt', 'pending' => '0', 'value_coin' => '100.000000', 'livemode' => '0',
+        ]);
+        $response = $this->processor->handle(new CallbackRequest('GET', $url, '', '', self::$pair->sign($url)));
+        self::assertSame(403, $response->status);
+        self::assertSame([], $this->ledger->applied);
+    }
+
+    public function testPendingTestCallbackIsRefusedWhileTestModeIsOff(): void
+    {
+        $response = $this->processor->handle($this->post($this->confirmedBody(['pending' => '1', 'livemode' => '0'])));
+        self::assertSame(403, $response->status);
+    }
+
+    public function testLiveCallbackIsRefusedWhileTestModeIsOn(): void
+    {
+        $response = $this->processor->handle($this->post($this->confirmedBody(), '', false, true));
+        self::assertSame(403, $response->status);
+        self::assertSame('live callback refused while test mode is on', $response->body);
+        self::assertSame([], $this->ledger->applied);
+        self::assertSame([], $this->events->seen);
+        self::assertFalse($this->ledger->payment->paid);
+    }
+
+    public function testLivemodeOtherThanZeroIsRefusedWhileTestModeIsOn(): void
+    {
+        foreach (['1', 'false', ''] as $livemode) {
+            $body = $this->confirmedBody(['uuid' => 'lm' . $livemode, 'livemode' => $livemode]);
+            self::assertSame(403, $this->processor->handle($this->post($body, '', false, true))->status, $livemode);
+        }
+        self::assertSame([], $this->ledger->applied);
+    }
+
+    public function testLivemodeOnlyInThePostQueryDoesNotCountWhileTestModeIsOn(): void
+    {
+        $body = $this->confirmedBody();
+        $response = $this->processor->handle(new CallbackRequest(
+            'POST',
+            $this->callbackUrl() . '&livemode=0',
+            $body,
+            'application/json',
+            self::$pair->sign($body),
+            true
+        ));
+        self::assertSame(403, $response->status);
+        self::assertSame([], $this->ledger->applied);
+    }
+
+    public function testSignedTestCallbackPaysTheOrderWhileTestModeIsOn(): void
+    {
+        $response = $this->processor->handle($this->post($this->confirmedBody(['livemode' => '0']), '', false, true));
+        self::assertTrue($response->isAcknowledged());
+        self::assertTrue($this->ledger->payment->paid);
+        self::assertCount(1, $this->ledger->applied);
+    }
+
+    public function testTestCallbackWithABadSignatureIsStillRefusedWhileTestModeIsOn(): void
+    {
+        $body = $this->confirmedBody(['livemode' => '0']);
+        $response = $this->processor->handle(new CallbackRequest(
+            'POST',
+            $this->callbackUrl(),
+            $body,
+            'application/json',
+            KeyPair::generate(2048)->sign($body),
+            true
+        ));
+        self::assertSame(401, $response->status);
+        self::assertSame([], $this->ledger->applied);
+    }
+
     private function callbackUrl(): string
     {
         return Fixtures::ORIGIN . '/suawave/callback/index?order=' . Fixtures::ORDER . '&nonce=' . Fixtures::NONCE;
@@ -512,14 +596,15 @@ final class CallbackProcessorTest extends TestCase
         ]);
     }
 
-    private function post(string $body, string $signatureOverride = '', bool $withoutSignature = false): CallbackRequest
+    private function post(string $body, string $signatureOverride = '', bool $withoutSignature = false, bool $testMode = false): CallbackRequest
     {
         return new CallbackRequest(
             'POST',
             $this->callbackUrl(),
             $body,
             'application/json',
-            $withoutSignature ? '' : self::$pair->sign($body)
+            $withoutSignature ? '' : self::$pair->sign($body),
+            $testMode
         );
     }
 }

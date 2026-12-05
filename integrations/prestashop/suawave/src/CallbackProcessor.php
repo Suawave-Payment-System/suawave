@@ -17,7 +17,8 @@ final class CallbackProcessor
         private readonly PaymentStore $store,
         private readonly OrderGateway $orders,
         private readonly ?FailureLog $log = null,
-        private readonly ?PaymentLabel $labels = null
+        private readonly ?PaymentLabel $labels = null,
+        private readonly bool $testMode = false
     ) {
     }
 
@@ -35,6 +36,13 @@ final class CallbackProcessor
         $fields = $request->fields();
         if ($fields === null) {
             return CallbackOutcome::rejected(400, 'unreadable_fields');
+        }
+        $isTestCallback = ($fields['livemode'] ?? null) === '0';
+        if ($isTestCallback && !$this->testMode) {
+            return CallbackOutcome::rejected(400, 'test_callback_in_live_mode');
+        }
+        if (!$isTestCallback && $this->testMode) {
+            return CallbackOutcome::rejected(400, 'live_callback_in_test_mode');
         }
         $event = self::readEvent($fields);
         if ($event === null) {

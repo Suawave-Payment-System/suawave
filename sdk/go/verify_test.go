@@ -344,8 +344,28 @@ func TestPublicCallbackKinds(t *testing.T) {
 		t.Fatalf("%v %+v", err, pending)
 	}
 	form, err := DecodePublicCallbackValues(url.Values{"uuid": {"u2"}, "pending": {"0"}, "txid_out": {"x"}, "value_coin": {"1.5"}, "value_forwarded_coin": {"1.4"}})
-	if err != nil || form.Kind() != CallbackConfirmed || form.ValueForwardedCoin != "1.4" {
+	if err != nil || form.Kind() != CallbackConfirmed || form.ValueForwardedCoin != "1.4" || form.IsTestMode() {
 		t.Fatalf("%v %+v", err, form)
+	}
+}
+
+func TestPublicCallbackLivemode(t *testing.T) {
+	fromJSON, err := DecodePublicCallbackJSON([]byte(`{"uuid":"u1","pending":"1","livemode":"0"}`))
+	if err != nil || fromJSON.Livemode != "0" || !fromJSON.IsTestMode() {
+		t.Fatalf("%v %+v", err, fromJSON)
+	}
+	fromForm, err := DecodePublicCallbackValues(url.Values{"uuid": {"u2"}, "pending": {"1"}, "livemode": {"0"}})
+	if err != nil || !fromForm.IsTestMode() {
+		t.Fatalf("%v %+v", err, fromForm)
+	}
+	live, err := DecodePublicCallbackJSON([]byte(`{"uuid":"u3","pending":"1"}`))
+	if err != nil || live.Livemode != "" || live.IsTestMode() {
+		t.Fatalf("%v %+v", err, live)
+	}
+	key := loadKey(t)
+	signed, err := key.VerifyRequest(getRequest(t, string(mustFile(t, "callback_get_url.txt")), string(mustFile(t, "callback_get_signature.txt"))), callbackOrigin)
+	if err != nil || signed.IsTestMode() {
+		t.Fatalf("production vector must not read as test mode: %v %+v", err, signed)
 	}
 }
 

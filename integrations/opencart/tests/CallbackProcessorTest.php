@@ -404,6 +404,61 @@ final class CallbackProcessorTest extends TestCase
         $this->assertSame([], $this->orders->paidOrders);
     }
 
+    public function testTestModeCallbackIsRejectedWhileTestModeIsOff(): void
+    {
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&livemode=0'));
+
+        $this->assertSame(400, $outcome->httpStatus);
+        $this->assertSame('test_callback_in_live_mode', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame(PaymentRecord::AWAITING, $this->store->findByAddressIn(self::ADDRESS)->status);
+    }
+
+    public function testTestModeJsonCallbackIsRejectedWhileTestModeIsOff(): void
+    {
+        $body = json_encode(json_decode($this->jsonBody('uuid-1', '100.000000'), true) + ['livemode' => '0']);
+        $request = new CallbackRequest('POST', self::PATH . '&order=1001&nonce=' . self::NONCE, 'application/json', $body, $this->pair->sign($body));
+
+        $outcome = $this->processor->process($request);
+
+        $this->assertSame('test_callback_in_live_mode', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testCallbackWithoutLivemodeIsRejectedWhileTestModeIsOn(): void
+    {
+        $processor = new CallbackProcessor(new SignatureVerifier($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders, true);
+
+        $outcome = $processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+        $other = $processor->process($this->signedGet($this->confirmed('uuid-2', '100.000000') . '&livemode=1'));
+
+        $this->assertSame(400, $outcome->httpStatus);
+        $this->assertSame('live_callback_in_test_mode', $outcome->reason);
+        $this->assertSame('live_callback_in_test_mode', $other->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testTestModeCallbackPaysWhileTestModeIsOn(): void
+    {
+        $processor = new CallbackProcessor(new SignatureVerifier($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders, true);
+
+        $outcome = $processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&livemode=0'));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame([1001], $this->orders->paidOrders);
+    }
+
+    public function testUnsignedTestModeCallbackIsStillRefusedBySignatureFirst(): void
+    {
+        $processor = new CallbackProcessor(new SignatureVerifier($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders, true);
+        $uri = self::PATH . '&' . $this->confirmed('uuid-1', '100.000000') . '&livemode=0';
+
+        $outcome = $processor->process(new CallbackRequest('GET', $uri, '', '', null));
+
+        $this->assertSame(401, $outcome->httpStatus);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
     private function supersedeWithNewAddress(string $amount): void
     {
         $old = $this->store->findByAddressIn(self::ADDRESS);

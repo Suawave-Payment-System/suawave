@@ -37,9 +37,11 @@ final class WooGateway extends \WC_Payment_Gateway
             'title' => ['title' => 'Title', 'type' => 'text', 'default' => 'Pay with Suawave (USDT)'],
             'description' => ['title' => 'Description', 'type' => 'textarea', 'default' => 'You will receive the deposit address and the exact amount after placing the order.'],
             'api_base_url' => ['title' => 'Gateway API base URL', 'type' => 'text', 'description' => 'For example https://api.suawave.com, without a trailing slash.', 'default' => 'https://api.suawave.com'],
-            'ticker' => ['title' => 'Asset and chain', 'type' => 'text', 'description' => 'Lowercase ticker with slash: trc20/usdt or bep20/usdt.', 'default' => 'trc20/usdt'],
+            'ticker' => ['title' => 'Asset and chain', 'type' => 'text', 'description' => 'Lowercase ticker with slash: trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.', 'default' => 'trc20/usdt'],
             'payout_address' => ['title' => 'Payout address', 'type' => 'text', 'description' => 'Your wallet address on that chain. Deposits are forwarded here.', 'default' => ''],
             'callback_public_key' => ['title' => 'Callback public key', 'type' => 'textarea', 'description' => 'PEM from GET {base URL}/pubkey/ (the pubkey field). RSA, at least 2048 bits.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
+            'test_mode' => ['title' => 'Test mode', 'type' => 'checkbox', 'label' => 'Use the Suawave test environment (mock chains, no real money)', 'description' => 'When on, the plugin talks to ' . Settings::TEST_BASE_URL . ' instead of the base URL above, verifies callbacks with the test callback public key and refuses live callbacks. When off, test callbacks are refused.', 'default' => 'no'],
+            'test_callback_public_key' => ['title' => 'Test callback public key', 'type' => 'textarea', 'description' => 'Copy the pubkey field of ' . Settings::TEST_BASE_URL . '/pubkey/. Used only in test mode. RSA, at least 2048 bits.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
             'external_origin' => ['title' => 'Public site origin', 'type' => 'text', 'description' => 'Scheme and host (and port) the gateway uses to reach this site, for example https://shop.example. Leave empty to use the WordPress home URL. Callbacks signed over a different origin are rejected.', 'default' => ''],
             'price_mode' => ['title' => 'Price', 'type' => 'select', 'options' => ['same' => 'Order total equals the asset amount (store currency is pegged 1:1)', 'convert' => 'Convert the order total with the gateway rate'], 'default' => 'same'],
         ];
@@ -53,6 +55,34 @@ final class WooGateway extends \WC_Payment_Gateway
             return (string) $this->get_option('callback_public_key');
         }
         return $pem;
+    }
+
+    public function validate_test_callback_public_key_field($key, $value): string
+    {
+        $pem = trim((string) $value);
+        if ($pem !== '' && !CallbackVerifier::isUsableKey($pem)) {
+            \WC_Admin_Settings::add_error('The test callback public key is not a valid RSA public key of at least 2048 bits.');
+            return (string) $this->get_option('test_callback_public_key');
+        }
+        return $pem;
+    }
+
+    public function validate_api_base_url_field($key, $value): string
+    {
+        $url = rtrim(trim((string) $value), '/');
+        if ($url === '' || wp_parse_url($url, PHP_URL_SCHEME) !== 'https' || wp_http_validate_url($url) === false) {
+            \WC_Admin_Settings::add_error('The gateway API base URL must be a public https URL, for example https://api.suawave.com.');
+            return (string) $this->get_option('api_base_url');
+        }
+        return esc_url_raw($url);
+    }
+
+    public function admin_options(): void
+    {
+        if ($this->isTestMode()) {
+            echo '<div class="notice notice-warning inline"><p><strong>' . esc_html('Suawave test mode is on.') . '</strong> ' . esc_html('Orders use ' . Settings::TEST_BASE_URL . ' with mock chains and no real funds. Turn test mode off before taking real payments.') . '</p></div>';
+        }
+        parent::admin_options();
     }
 
     public function validate_ticker_field($key, $value): string
@@ -70,9 +100,14 @@ final class WooGateway extends \WC_Payment_Gateway
         return parent::is_available()
             && extension_loaded('bcmath')
             && extension_loaded('openssl')
-            && $this->get_option('api_base_url') !== ''
+            && ($this->isTestMode() || $this->get_option('api_base_url') !== '')
             && $this->get_option('payout_address') !== ''
-            && CallbackVerifier::isUsableKey($this->get_option('callback_public_key'));
+            && CallbackVerifier::isUsableKey($this->get_option($this->isTestMode() ? 'test_callback_public_key' : 'callback_public_key'));
+    }
+
+    private function isTestMode(): bool
+    {
+        return $this->get_option('test_mode') === 'yes';
     }
 
     public function process_payment($order_id): array
@@ -85,7 +120,7 @@ final class WooGateway extends \WC_Payment_Gateway
         try {
             $client = Settings::client();
             $amount = $this->amountFor($client, $ticker, (string) $order->get_total(), $order->get_currency());
-            $outcome = WooPayments::live()->open($order, $client, $ticker, $this->get_option('payout_address'), $amount);
+            $outcome = WooPayments::live()->open($order, $client, $ticker, $this->get_option('payout_address'), $amount, $this->isTestMode());
         } catch (LockUnavailable $busy) {
             return $this->fail('The order is being updated. Please try again in a moment.');
         } catch (GatewayException $failure) {

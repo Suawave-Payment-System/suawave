@@ -12,7 +12,8 @@ final class CallbackProcessor
         private readonly SignatureVerifier $verifier,
         private readonly string $externalOrigin,
         private readonly PaymentStore $store,
-        private readonly OrderGateway $orders
+        private readonly OrderGateway $orders,
+        private readonly bool $testMode = false
     ) {
     }
 
@@ -25,6 +26,9 @@ final class CallbackProcessor
         $fields = $request->fields();
         if ($fields === null) {
             return CallbackOutcome::rejected(400, 'unreadable_fields');
+        }
+        if (TestMode::isTestCallback($fields) !== $this->testMode) {
+            return CallbackOutcome::rejected(400, $this->testMode ? 'live_callback_in_test_mode' : 'test_callback_in_live_mode');
         }
         $event = self::readEvent($fields);
         if ($event === null) {

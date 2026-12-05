@@ -31,13 +31,13 @@ Your customer pays USDT from any wallet. Your store marks the order paid only af
 
 | | Package | Install |
 |---|---|---|
-| 🛒 | [**WooCommerce / WordPress**](integrations/woocommerce) | Upload `suawave-payment.zip` in Plugins |
-| 🏬 | [**Magento 2**](integrations/magento) | `composer require suawave/module-payment` |
-| 🛍️ | [**OpenCart 4**](integrations/opencart) | Upload `suawave.ocmod.zip` in Extensions |
-| 🏪 | [**PrestaShop 8 / 1.7.8**](integrations/prestashop) | Upload `suawave.zip` in Modules |
+| 🛒 | [**WooCommerce / WordPress**](integrations/woocommerce) | Upload `suawave-payment.zip` in Plugins · [guide](https://suawave.com/integrations/woocommerce.html) |
+| 🏬 | [**Magento 2**](integrations/magento) | `composer require suawave/module-payment` · [guide](https://suawave.com/integrations/magento.html) |
+| 🛍️ | [**OpenCart 4**](integrations/opencart) | Upload `suawave.ocmod.zip` in Extensions · [guide](https://suawave.com/integrations/opencart.html) |
+| 🏪 | [**PrestaShop 8 / 1.7.8**](integrations/prestashop) | Upload `suawave.zip` in Modules · [guide](https://suawave.com/integrations/prestashop.html) |
 | 🐹 | [**Go client**](sdk/go) | `go get github.com/Suawave-Payment-System/suawave/sdk/go` |
 | 🟨 | [**TypeScript / JavaScript client**](sdk/js) | `npm install @suawave/gateway-client` |
-| 🤖 | [**MCP server launcher**](cmd/mcp/npm) | `npx @suawave/mcp` |
+| 🤖 | [**MCP server launcher**](cmd/mcp/npm) | `npx @suawave/mcp` · [guide](https://suawave.com/integrations/mcp.html) |
 
 Each folder has its own README with configuration steps, and `integrations/listing.json` holds the one description every package and store listing is rendered from.
 
@@ -79,7 +79,7 @@ console.log(payment.deposit_address, payment.expires_at);
 <summary><strong>Store plugins</strong></summary>
 
 1. Install the package for your platform from the table above.
-2. Enter the gateway URL `https://api.suawave.com`, the ticker (`trc20/usdt` or `bep20/usdt`) and your payout wallet address.
+2. Enter the gateway URL `https://api.suawave.com`, an enabled ticker (`trc20/usdt`, `bep20/usdt` or `erc20/usdt`) and your payout wallet address.
 3. Paste the callback public key from `curl https://api.suawave.com/pubkey/`.
 4. Place a test order. The thank-you page shows the amount, the address and a QR code; the order turns paid after the confirmed callback.
 </details>
@@ -104,7 +104,7 @@ Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value int
 A smaller confirmed deposit leaves the order on hold with a note. A later deposit is added to the running total, and the order is paid when the total reaches the order amount.
 
 **Which tokens and networks are supported?**
-You choose the asset and chain in the settings, for example `trc20/usdt` on TRON or `bep20/usdt` on BNB Smart Chain.
+You choose the asset and chain in the settings, for example `trc20/usdt` on TRON, `bep20/usdt` on BNB Smart Chain or `erc20/usdt` on Ethereum. Use only tickers enabled by your gateway; see the Suawave ticker documentation.
 
 ## 📚 Links
 

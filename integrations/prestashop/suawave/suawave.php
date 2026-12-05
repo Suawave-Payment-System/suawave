@@ -62,6 +62,8 @@ class Suawave extends PaymentModule
             PrestashopRuntime::ORIGIN,
             PrestashopRuntime::CURRENCY,
             PrestashopPublicKeyProvider::SETTING,
+            PrestashopRuntime::TEST_MODE,
+            PrestashopPublicKeyProvider::TEST_SETTING,
             PrestashopRuntime::SCHEMA,
         ] as $name) {
             Configuration::deleteByName($name);
@@ -162,6 +164,9 @@ class Suawave extends PaymentModule
         if (Tools::isSubmit('submitSuawave')) {
             $messages = $this->saveSettings();
         }
+        if (PrestashopRuntime::isTestMode()) {
+            $messages .= $this->displayWarning($this->trans('Test mode is on. The module talks to the Suawave test environment https://testapi.suawave.com (mock chains, no real money) and accepts only test callbacks signed with the test callback public key. New orders get a test-mode note. Turn test mode off before taking real payments.', [], 'Modules.Suawave.Admin'));
+        }
         return $messages . $this->renderForm();
     }
 
@@ -183,24 +188,40 @@ class Suawave extends PaymentModule
             PrestashopRuntime::ORIGIN => rtrim(trim((string) Tools::getValue(PrestashopRuntime::ORIGIN)), '/'),
             PrestashopRuntime::CURRENCY => strtoupper(trim((string) Tools::getValue(PrestashopRuntime::CURRENCY))),
         ];
+        $testMode = (string) Tools::getValue(PrestashopRuntime::TEST_MODE) === '1';
         $pastedKey = trim((string) Tools::getValue(PrestashopPublicKeyProvider::SETTING));
+        $pastedTestKey = trim((string) Tools::getValue(PrestashopPublicKeyProvider::TEST_SETTING));
         $problem = $this->settingsProblem($values);
         if ($problem !== null) {
             return $this->displayError($problem);
         }
         try {
-            $key = $pastedKey !== ''
-                ? $pastedKey
-                : (new GatewayClient($values[PrestashopRuntime::API_URL], new CurlTransport()))->publicKey();
-            new SignatureVerifier($key);
+            $key = $this->acceptedKey($pastedKey, $testMode ? null : $values[PrestashopRuntime::API_URL]);
         } catch (InvalidPublicKey | GatewayException $failure) {
             return $this->displayError($this->trans('The callback public key was refused: ', [], 'Modules.Suawave.Admin') . $failure->getMessage());
+        }
+        try {
+            $testKey = $this->acceptedKey($pastedTestKey, $testMode ? PrestashopRuntime::TEST_API_URL : null);
+        } catch (InvalidPublicKey | GatewayException $failure) {
+            return $this->displayError($this->trans('The test callback public key was refused: ', [], 'Modules.Suawave.Admin') . $failure->getMessage());
         }
         foreach ($values as $name => $value) {
             Configuration::updateValue($name, $value);
         }
+        Configuration::updateValue(PrestashopRuntime::TEST_MODE, $testMode ? '1' : '0');
         Configuration::updateValue(PrestashopPublicKeyProvider::SETTING, $key);
+        Configuration::updateValue(PrestashopPublicKeyProvider::TEST_SETTING, $testKey);
         return $this->displayConfirmation($this->trans('Settings saved.', [], 'Modules.Suawave.Admin'));
+    }
+
+    private function acceptedKey(string $pasted, ?string $fetchFrom): string
+    {
+        if ($pasted === '' && $fetchFrom === null) {
+            return '';
+        }
+        $key = $pasted !== '' ? $pasted : (new GatewayClient($fetchFrom, new CurlTransport()))->publicKey();
+        new SignatureVerifier($key);
+        return $key;
     }
 
     private function settingsProblem(array $values): ?string
@@ -240,7 +261,7 @@ class Suawave extends PaymentModule
                 'legend' => ['title' => $this->trans('Suawave', [], 'Modules.Suawave.Admin')],
                 'input' => [
                     $text(PrestashopRuntime::API_URL, 'Gateway API base URL', 'For example https://api.suawave.com, no trailing path.'),
-                    $text(PrestashopRuntime::TICKER, 'Asset and chain (ticker)', 'For example trc20/usdt or bep20/usdt.'),
+                    $text(PrestashopRuntime::TICKER, 'Asset and chain (ticker)', 'For example trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.'),
                     $text(PrestashopRuntime::PAYOUT, 'Payout address', 'Where the gateway forwards the funds. Immutable per ticker and callback once created.'),
                     $text(PrestashopRuntime::ORIGIN, 'Shop public origin', 'The https origin exactly as the gateway reaches this shop, for example https://shop.example.'),
                     $text(PrestashopRuntime::CURRENCY, 'Order currency', 'The method is offered only for carts in this currency; the token amount equals the cart total one to one.'),
@@ -248,6 +269,20 @@ class Suawave extends PaymentModule
                         'type' => 'textarea', 'name' => PrestashopPublicKeyProvider::SETTING,
                         'label' => 'Callback public key',
                         'desc' => 'Leave empty to fetch it from the gateway when saving. RSA, at least 2048 bits.',
+                    ],
+                    [
+                        'type' => 'switch', 'name' => PrestashopRuntime::TEST_MODE,
+                        'label' => 'Test mode', 'is_bool' => true,
+                        'desc' => 'When on, the module uses the test environment https://testapi.suawave.com (mock chains, no real money) instead of the gateway API base URL, verifies callbacks with the test callback public key and accepts only test callbacks. Off by default.',
+                        'values' => [
+                            ['id' => 'suawave_test_mode_on', 'value' => 1, 'label' => $this->trans('Yes', [], 'Admin.Global')],
+                            ['id' => 'suawave_test_mode_off', 'value' => 0, 'label' => $this->trans('No', [], 'Admin.Global')],
+                        ],
+                    ],
+                    [
+                        'type' => 'textarea', 'name' => PrestashopPublicKeyProvider::TEST_SETTING,
+                        'label' => 'Test callback public key',
+                        'desc' => 'Copy the pubkey field of https://testapi.suawave.com/pubkey/. Leave empty to fetch it when saving with test mode on. Used only in test mode.',
                     ],
                 ],
                 'submit' => ['title' => $this->trans('Save', [], 'Admin.Actions')],
@@ -269,6 +304,8 @@ class Suawave extends PaymentModule
             PrestashopRuntime::ORIGIN => PrestashopRuntime::setting(PrestashopRuntime::ORIGIN),
             PrestashopRuntime::CURRENCY => PrestashopRuntime::setting(PrestashopRuntime::CURRENCY),
             PrestashopPublicKeyProvider::SETTING => PrestashopRuntime::setting(PrestashopPublicKeyProvider::SETTING),
+            PrestashopRuntime::TEST_MODE => PrestashopRuntime::isTestMode() ? 1 : 0,
+            PrestashopPublicKeyProvider::TEST_SETTING => PrestashopRuntime::setting(PrestashopPublicKeyProvider::TEST_SETTING),
         ];
         return $helper->generateForm([$form]);
     }

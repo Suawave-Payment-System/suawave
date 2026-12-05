@@ -18,6 +18,8 @@ final class PrestashopRuntime
     public const CURRENCY = 'SUAWAVE_CURRENCY';
     public const AWAITING_STATE = 'SUAWAVE_OS_AWAITING';
     public const SCHEMA = 'SUAWAVE_SCHEMA';
+    public const TEST_MODE = 'SUAWAVE_TEST_MODE';
+    public const TEST_API_URL = 'https://testapi.suawave.com';
 
     public static function setting(string $name): string
     {
@@ -35,9 +37,24 @@ final class PrestashopRuntime
         return true;
     }
 
+    public static function isTestMode(): bool
+    {
+        return (string) Configuration::get(self::TEST_MODE) === '1';
+    }
+
+    public static function apiBaseUrl(): string
+    {
+        return self::isTestMode() ? self::TEST_API_URL : self::setting(self::API_URL);
+    }
+
+    public static function keySetting(): string
+    {
+        return self::isTestMode() ? PrestashopPublicKeyProvider::TEST_SETTING : PrestashopPublicKeyProvider::SETTING;
+    }
+
     public static function client(): GatewayClient
     {
-        return new GatewayClient(self::setting(self::API_URL), new CurlTransport());
+        return new GatewayClient(self::apiBaseUrl(), new CurlTransport());
     }
 
     public static function store(): SqlPaymentStore
@@ -94,7 +111,8 @@ final class PrestashopRuntime
             self::callbackBaseUrl(),
             null,
             new PrestashopOrderGateway(),
-            self::labels()
+            self::labels(),
+            self::isTestMode()
         );
     }
 
@@ -106,12 +124,13 @@ final class PrestashopRuntime
     public static function processor(): CallbackProcessor
     {
         return new CallbackProcessor(
-            new PrestashopPublicKeyProvider(self::client()),
+            new PrestashopPublicKeyProvider(self::client(), self::keySetting()),
             self::setting(self::ORIGIN),
             self::store(),
             new PrestashopOrderGateway(),
             new PrestashopFailureLog(),
-            self::labels()
+            self::labels(),
+            self::isTestMode()
         );
     }
 }

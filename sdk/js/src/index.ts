@@ -1,4 +1,4 @@
-export { GatewayClient, generateIdempotencyKey } from './client.js';
+export { GatewayClient, defaultBaseUrl, generateIdempotencyKey, testBaseUrl } from './client.js';
 export type { FetchLike, GatewayClientOptions } from './client.js';
 export { assertDecimalString, fromBaseUnits, toBaseUnits } from './amount.js';
 export {

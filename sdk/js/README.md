@@ -57,7 +57,28 @@ Merchant (API key required): `createPayment`, `getPayment`, `getPaymentByExterna
 
 No-registration public API (no key): `publicCreate`, `publicInfo`, `publicLogs`, `publicEstimate`, `publicQrCode`, `publicConvert`, `publicTickerConvert`, `publicCallbackKey`. Tickers keep their slash, for example `"trc20/usdt"`.
 
+Test environment only: `simulateDeposit`, `testDeposits` (see Test mode).
+
 Every method accepts `{ signal }` to cancel; `timeoutMs` in the constructor (default 30 seconds) bounds each request.
+
+## Test mode
+
+`https://testapi.suawave.com` (exported as `testBaseUrl`) runs the same public API on mock chains: no real money moves. `new GatewayClient({ testMode: true })` selects it when you pass no `baseUrl`; an explicit `baseUrl` always wins. The test host signs callbacks with its own key, so fetch `publicCallbackKey()` from it and keep it apart from the production key. Every test response and every test callback carries `livemode: "0"`; production callbacks never carry the field.
+
+```js
+const client = new GatewayClient({ testMode: true });
+const order = await client.publicCreate({ ticker: 'trc20/usdt', callback, address: payout, pending: true });
+
+const deposit = await client.simulateDeposit('trc20/usdt', { callback: order.callback_url, value: '25' });
+console.log(deposit.txid_in, deposit.value_coin, deposit.forwarded);
+
+const { deposits } = await client.testDeposits('trc20/usdt', order.callback_url);
+for (const d of deposits) console.log(d.txid_in, d.state, d.txid_out);
+```
+
+`simulateDeposit` sends a deposit to the order's `address_in` on the mock chain (omit `value` for the ticker minimum). It then goes through detection and forwarding, and your callback URL receives the normal signed pending and confirmed callbacks. No order for that ticker and callback answers 404 (`ApiError`), bad parameters 400, too many calls 429 (`RateLimitError`). Both helpers exist only on the test host.
+
+In your callback handler, after the signature check, reject a callback with `livemode === '0'` in production and one without it in your test setup.
 
 ## Errors
 
@@ -138,4 +159,4 @@ node scripts/e2e.mjs https://api.example.test <api-key> --wait-for-status settle
 
 The first form creates a payment and exercises the API. With `--wait-for-status` the script prints the deposit address and polls until you deposit on the mock chain and the payment reaches that status.
 
-The API base URL defaults to `https://api.suawave.com` when `baseUrl` is omitted.
+The API base URL defaults to `https://api.suawave.com` when `baseUrl` is omitted, or to `https://testapi.suawave.com` with `testMode: true`.

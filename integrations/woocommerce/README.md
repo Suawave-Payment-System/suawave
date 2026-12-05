@@ -10,7 +10,7 @@ A WooCommerce payment gateway (also usable from plain WordPress) that takes stab
 
 ## Install
 
-1. Run `make integrations-package` in the repository root and take `dist/integrations/suawave-payment.zip`; it contains `suawave-payment/suawave-payment.php`, `readme.txt`, `includes/` and `assets/blocks.js` only. The plugin has no runtime dependencies. The wordpress.org images are in `.wordpress-org/`.
+1. Run `make integrations-package` in the repository root and take `dist/integrations/suawave-payment.zip`; it contains `suawave-payments/suawave-payment.php`, `readme.txt`, `includes/` and `assets/blocks.js` only. The plugin has no runtime dependencies. The wordpress.org images are in `.wordpress-org/`.
 2. WordPress admin, Plugins, Add New, Upload Plugin. Activate it.
 3. WooCommerce, Settings, Payments, Suawave payment.
 
@@ -18,14 +18,27 @@ A WooCommerce payment gateway (also usable from plain WordPress) that takes stab
 
 | Setting | Meaning |
 |---|---|
-| Gateway API base URL | For example `https://api.suawave.com`, no trailing slash. |
-| Asset and chain | Lowercase ticker with a slash: `trc20/usdt` or `bep20/usdt`. |
+| Gateway API base URL | For example `https://api.suawave.com`, no trailing slash. Used only while test mode is off. |
+| Asset and chain | Lowercase ticker with a slash: `trc20/usdt` or `bep20/usdt`. Use only tickers enabled by your gateway. |
 | Payout address | Your own wallet address on that chain. Every deposit is forwarded there. |
 | Callback public key | The PEM public key of the gateway. Get it once with `curl https://api.suawave.com/pubkey/` and paste the `pubkey` value (turn `\n` into real line breaks). RSA, at least 2048 bits. The gateway signs every callback with the matching private key. |
+| Test mode | Off by default. When on, the plugin talks to `https://testapi.suawave.com` (fixed, the base URL above is ignored), verifies callbacks with the test callback public key and refuses live callbacks. See [Test mode](#test-mode). |
+| Test callback public key | Copy the `pubkey` field of `https://testapi.suawave.com/pubkey/` (turn `\n` into real line breaks). The test environment signs with its own key, different from production. Used only in test mode. |
 | Public site origin | Scheme and host (and port) the gateway uses to reach your shop, for example `https://shop.example`. Leave empty to use the WordPress home URL. Behind a proxy or CDN set it explicitly, because callbacks are verified against exactly this origin. |
 | Price | `Order total equals the asset amount` treats one unit of your store currency as one token (use for a USD store with a USD stablecoin). `Convert the order total with the gateway rate` calls the gateway's convert endpoint and uses the returned amount. |
 
-The gateway only shows at checkout when the API URL, payout address and a valid public key are set.
+The gateway only shows at checkout when the API URL, payout address and a valid public key are set. In test mode the API URL is not needed and the test callback public key must be valid instead.
+
+## Test mode
+
+The Suawave test environment at `https://testapi.suawave.com` runs the same API on mock chains: no real money moves. Its callbacks are signed with a separate key and carry the field `livemode=0`; production callbacks never carry `livemode`.
+
+- Test mode on: every API call goes to `https://testapi.suawave.com`, callbacks are verified with the test callback public key, and a signed callback without `livemode=0` is refused with `403` and changes nothing.
+- Test mode off: the configured base URL and the live callback public key are used exactly as before, and a signed callback carrying `livemode=0` is refused with `403` and changes nothing, so a test deposit can never mark a real order paid.
+- An order created while test mode is on gets the note "Suawave test-mode order ... No real funds" and the meta `_suawave_test_mode=yes`. The settings page shows a warning while test mode is on.
+- To pay a test order, call `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>` (optional `&value=<decimal>`, default the minimum); the deposit then flows through the normal signed pending and confirmed callbacks. `GET https://testapi.suawave.com/test_helpers/{ticker}/deposits/?callback=...` lists the simulated deposits. The callback URL is the one the plugin sent on create (`https://shop.example/?suawave_callback=1&src=woo&order=<id>&nonce=<nonce>`, the nonce is the order meta `_suawave_nonce`).
+
+Turn test mode off and check the live callback public key before taking real payments.
 
 ## What happens
 
@@ -54,7 +67,8 @@ Only a confirmed callback pays an order. Nothing the browser sends (return URL, 
 - After verification the plugin checks that the order id and nonce in the URL belong to an order paid with this gateway (`404` otherwise) and that `address_in` and `coin` in the signed data match what was stored for that order (`400` otherwise). A confirmed callback whose `value_coin` is not a plain decimal string is `400`.
 - Everything for one callback runs in a single database transaction that first locks the order's totals row (`SELECT ... FOR UPDATE`, isolation `READ COMMITTED`): the `uuid` is claimed with a unique insert, the running total and the list of counted deposit transactions are read from that locked row, the new total is computed, the order is updated and the row is written, then `COMMIT`. Two callbacks for one order therefore run one after the other and exactly one of them makes the paid transition. A failure rolls back the whole transaction including the `uuid` claim, so the gateway's retry applies it. The database tables must be InnoDB (the WordPress default).
 - A repeated delivery of the same `uuid` is acknowledged with `200 *ok*` and does nothing. The `uuid` is the only deduplication identity: one chain transaction can carry several transfers to the same address, each delivered under its own `uuid` with the same `txid_in`, so a repeated `txid_in` under a new `uuid` is a real deposit and is credited. The `txid_in` values are only recorded in the totals row for operator visibility.
-- Answers: `200 *ok*`, `400` malformed or mismatching, `401` bad signature, `404` unknown order, `500` storage failure, `503` the order lock could not be taken (the gateway retries).
+- After verification the `livemode` field of the signed data must match the mode: `livemode=0` only in test mode, no `livemode=0` in live mode. A mismatch answers `403` and changes nothing.
+- Answers: `200 *ok*`, `400` malformed or mismatching, `401` bad signature, `403` test callback in live mode or live callback in test mode, `404` unknown order, `500` storage failure, `503` the order lock could not be taken (the gateway retries).
 
 ## Money handling
 
@@ -81,11 +95,11 @@ Mock-mode end to end, run by hand and not part of `phpunit`:
 php bin/mock-payment.php <base_url> <api_key|-> --payout=<address> [--ticker=trc20/usdt] [--amount=<decimal>]
 ```
 
-The public API needs no key, so `<api_key>` is accepted for symmetry and not used; pass `-`. The script fetches `/pubkey/`, listens on `--callback-host`:`--callback-port` (default `127.0.0.1:18089`), creates an address with a callback to itself, waits for the confirmed callback, verifies it with the plugin's own verifier and processor, then checks that a forged signature is refused with `401` and that a replayed `uuid` is acknowledged without a second credit. It exits `0` on success. The gateway must be able to reach the callback host and port, and in mock mode must allow that destination. For the deposit either make it yourself on the mock chain, or let the script do it with `--control-url=http://127.0.0.1:<mock control port> --chain=<chain key> --contract=<token contract> --decimals=<n>`, which posts a `deposit` and an `advance` to `POST /mock/control` (loopback only).
+The public API needs no key, so `<api_key>` is accepted for symmetry and not used; pass `-`. Against `https://testapi.suawave.com` the script sees `livemode=0` on `/pubkey/` and verifies in test mode. The script fetches `/pubkey/`, listens on `--callback-host`:`--callback-port` (default `127.0.0.1:18089`), creates an address with a callback to itself, waits for the confirmed callback, verifies it with the plugin's own verifier and processor, then checks that a forged signature is refused with `401` and that a replayed `uuid` is acknowledged without a second credit. It exits `0` on success. The gateway must be able to reach the callback host and port, and in mock mode must allow that destination. For the deposit either make it yourself on the mock chain, or let the script do it with `--control-url=http://127.0.0.1:<mock control port> --chain=<chain key> --contract=<token contract> --decimals=<n>`, which posts a `deposit` and an `advance` to `POST /mock/control` (loopback only).
 
 ## Plain WordPress
 
-Without WooCommerce, set the same options (`update_option('woocommerce_suawave_settings', [...])` with the keys `api_base_url`, `ticker`, `payout_address`, `callback_public_key`, `external_origin`) and call:
+Without WooCommerce, set the same options (`update_option('woocommerce_suawave_settings', [...])` with the keys `api_base_url`, `ticker`, `payout_address`, `callback_public_key`, `external_origin`, and optionally `test_mode` set to `yes` with `test_callback_public_key`) and call:
 
 ```php
 $invoice = suawave_create_invoice('invoice-42', '25.50');

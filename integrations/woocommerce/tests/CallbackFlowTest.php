@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Tests;
 
+use Suawave\CallbackEndpoint;
 use Suawave\CallbackHandler;
 use Suawave\CallbackProcessor;
 use Suawave\Tests\Support\FakeDb;
@@ -72,6 +73,81 @@ final class CallbackFlowTest extends TestCase
         $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
     }
 
+    public function testEndpointPreservesSignedGetBytesWithSlashedGlobals(): void
+    {
+        $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000010', "tx-slash\\'quoted", '100.000000');
+        $uri = '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE
+            . "&raw=merchant's&memo=merchant%27s%20reference&" . http_build_query($fields, '', '&', PHP_QUERY_RFC3986);
+        $server = $_SERVER;
+        $get = $_GET;
+        try {
+            $_GET = ['suawave_callback' => '1', 'order' => addslashes("someone else's order")];
+            $_SERVER = [
+                'REQUEST_METHOD' => addslashes('GET'),
+                'REQUEST_URI' => addslashes($uri),
+                'HTTP_X_CA_SIGNATURE' => addslashes($this->sign(self::ORIGIN . $uri)),
+            ];
+            $request = CallbackEndpoint::requestArguments('');
+            $this->assertSame($uri, $request[1]);
+            $this->assertSame("merchant's reference", \Suawave\CallbackParser::parseQuery($request[1])['memo']);
+            $result = $this->handler->handle(...$request);
+            $this->assertSame(200, $result->status);
+            $this->assertSame(['1001'], $this->orders->paidCalls);
+            $this->assertSame([$fields['txid_in']], $this->orders->depositCalls);
+            $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
+            $_SERVER['HTTP_X_CA_SIGNATURE'] = $this->sign(self::ORIGIN . urldecode($uri));
+            $this->assertSame(401, $this->handler->handle(...CallbackEndpoint::requestArguments(''))->status);
+        } finally {
+            $_SERVER = $server;
+            $_GET = $get;
+        }
+    }
+
+    public function testEndpointUnslashesHeadersWithoutChangingSignedJsonBody(): void
+    {
+        $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000011', "tx-json\\'quoted", '100.000000');
+        $fields['memo'] = "Merchant's \\reference";
+        $body = (string) json_encode($fields);
+        $server = $_SERVER;
+        try {
+            $_SERVER = [
+                'REQUEST_METHOD' => addslashes('POST'),
+                'REQUEST_URI' => '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE,
+                'CONTENT_TYPE' => addslashes('application/json; charset="UTF-8"'),
+                'HTTP_X_CA_SIGNATURE' => addslashes($this->sign($body)),
+            ];
+            $request = CallbackEndpoint::requestArguments($body);
+            $this->assertSame($body, $request[2]);
+            $this->assertSame('application/json; charset="UTF-8"', $request[3]);
+            $result = $this->handler->handle(...$request);
+            $this->assertSame(200, $result->status);
+            $this->assertSame(['1001'], $this->orders->paidCalls);
+            $this->assertSame([$fields['txid_in']], $this->orders->depositCalls);
+            $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
+            $this->assertSame(401, $this->handler->handle(...CallbackEndpoint::requestArguments(stripslashes($body)))->status);
+        } finally {
+            $_SERVER = $server;
+        }
+    }
+
+    public function testParsedFieldsAreSanitizedBeforeTheyReachTheStore(): void
+    {
+        $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000012', "<b>tx-tag</b>\n", '100.000000');
+        $body = (string) json_encode($fields);
+        $uri = '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE;
+        $result = $this->handler->handle('POST', $uri, $body, 'application/json', $this->sign($body));
+        $this->assertSame(200, $result->status);
+        $this->assertSame(['tx-tag'], $this->orders->depositCalls);
+    }
+
+    public function testDuplicateQueryParameterIsRejectedWithoutError(): void
+    {
+        $uri = '/?suawave_callback=1&src=woo&src=wp&order=1001&nonce=' . self::NONCE;
+        $this->assertNull(\Suawave\CallbackParser::parseQuery($uri));
+        $this->assertSame('woo', CallbackProcessor::sourceOf(\Suawave\CallbackParser::parseQuery($uri) ?? []));
+        $this->assertSame(400, $this->handler->handle('GET', $uri, '', '', $this->sign(self::ORIGIN . $uri))->status);
+    }
+
     public function testRepeatedDeliveryIsIdempotent(): void
     {
         $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000001', 'tx1', '100.000000');
@@ -85,6 +161,42 @@ final class CallbackFlowTest extends TestCase
         $this->assertSame($writesAfterFirst, $this->orders->writes);
         $this->assertSame(['1001'], $this->orders->paidCalls);
         $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
+    }
+
+    public function testLiveModeRefusesATestCallbackEvenWhenSigned(): void
+    {
+        $fields = $this->confirmedFields('55555555-aaaa-bbbb-cccc-000000000001', 'tx-test', '100.000000') + ['livemode' => '0'];
+        $get = $this->deliverGet($fields);
+        $json = $this->deliverJson($fields);
+        $this->assertSame([403, 403], [$get->status, $json->status]);
+        $this->assertSame('test callback refused in live mode', $get->body);
+        $this->assertSame([], $this->orders->paidCalls);
+        $this->assertSame(0, $this->orders->writes);
+        $this->assertSame([], $this->db->rows);
+    }
+
+    public function testTestModePaysOnlyCallbacksMarkedLivemodeZero(): void
+    {
+        $this->handler = new CallbackHandler($this->publicPem, self::ORIGIN, new CallbackProcessor($this->orders, new WpLedger($this->db), new WpOrderLock($this->db)), true);
+        $live = $this->deliverGet($this->confirmedFields('55555555-aaaa-bbbb-cccc-000000000002', 'tx-live', '100.000000'));
+        $this->assertSame(403, $live->status);
+        $this->assertSame('live callback refused in test mode', $live->body);
+        $other = $this->deliverJson($this->confirmedFields('55555555-aaaa-bbbb-cccc-000000000003', 'tx-other', '100.000000') + ['livemode' => '1']);
+        $this->assertSame(403, $other->status);
+        $this->assertSame([], $this->orders->paidCalls);
+        $this->assertSame(0, $this->orders->writes);
+
+        $test = $this->deliverJson($this->confirmedFields('55555555-aaaa-bbbb-cccc-000000000004', 'tx-test', '100.000000') + ['livemode' => '0']);
+        $this->assertSame(200, $test->status);
+        $this->assertSame(['1001'], $this->orders->paidCalls);
+    }
+
+    public function testTestModeStillRequiresAValidSignature(): void
+    {
+        $this->handler = new CallbackHandler($this->publicPem, self::ORIGIN, new CallbackProcessor($this->orders, new WpLedger($this->db), new WpOrderLock($this->db)), true);
+        $fields = $this->confirmedFields('55555555-aaaa-bbbb-cccc-000000000005', 'tx-test', '100.000000') + ['livemode' => '0'];
+        $this->assertSame(401, $this->deliverGet($fields, base64_encode(str_repeat('x', 256)))->status);
+        $this->assertSame([], $this->orders->paidCalls);
     }
 
     public function testBadSignatureChangesNothing(): void

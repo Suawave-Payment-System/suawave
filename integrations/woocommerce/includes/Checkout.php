@@ -15,7 +15,7 @@ final class Checkout
         $nonce = bin2hex(random_bytes(16));
         $created = $client->createAddress($ticker, $payoutAddress, $callbackUrlFor($nonce));
         if (Money::compare($amount, $created['minimum']) < 0) {
-            throw new GatewayException(sprintf('The amount %s is below the minimum deposit of %s.', Money::plain($amount), Money::display($created['minimum'], Money::displayPlaces($ticker))));
+            throw new GatewayException(esc_html(sprintf('The amount %s is below the minimum deposit of %s.', Money::plain($amount), Money::display($created['minimum'], Money::displayPlaces($ticker)))));
         }
         return [
             'nonce' => $nonce,

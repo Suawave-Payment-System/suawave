@@ -15,6 +15,9 @@
     </div>
   </div>
   <div class="container-fluid">
+    {% if test_mode_notice %}
+      <div class="alert alert-warning" id="suawave-test-mode-notice"><i class="fa-solid fa-flask"></i> {{ test_mode_notice }}</div>
+    {% endif %}
     <div class="card">
       <div class="card-header"><i class="fa-solid fa-pencil"></i> {{ text_edit }}</div>
       <div class="card-body">
@@ -52,7 +55,24 @@
             </div>
           </div>
           <div class="row mb-3">
-            <label for="input-origin" class="col-sm-2 col-form-label">{{ entry_external_origin }}</label>
+            <label class="col-sm-2 col-form-label">{{ entry_test_mode }}</label>
+            <div class="col-sm-10">
+              <div class="form-check form-switch form-switch-lg">
+                <input type="hidden" name="payment_suawave_test_mode" value="0"/>
+                <input type="checkbox" name="payment_suawave_test_mode" value="1" id="input-test-mode" class="form-check-input"{% if payment_suawave_test_mode %} checked{% endif %}/>
+              </div>
+              <div class="form-text">{{ help_test_mode }}</div>
+            </div>
+          </div>
+          <div class="row mb-3">
+            <label for="input-test-public-key" class="col-sm-2 col-form-label">{{ entry_test_public_key }}</label>
+            <div class="col-sm-10">
+              <textarea name="payment_suawave_test_public_key" rows="6" id="input-test-public-key" class="form-control">{{ payment_suawave_test_public_key }}</textarea>
+              <div class="form-text">{{ help_test_public_key }}</div>
+            </div>
+          </div>
+          <div class="row mb-3">
+            <label for="input-origin"class="col-sm-2 col-form-label">{{ entry_external_origin }}</label>
             <div class="col-sm-10">
               <input type="text" name="payment_suawave_external_origin" value="{{ payment_suawave_external_origin }}" id="input-origin" class="form-control"/>
               <div class="form-text">{{ help_external_origin }}</div>

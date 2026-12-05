@@ -13,11 +13,20 @@
                 </field>
                 <field id="api_base_url" translate="label comment" type="text" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Gateway base URL</label>
-                    <comment>For example https://api.suawave.com, without a trailing slash.</comment>
+                    <comment>For example https://api.suawave.com, without a trailing slash. Used only while Test mode is No.</comment>
+                </field>
+                <field id="test_mode" translate="label comment" type="select" sortOrder="32" showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Test mode</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Yes sends every request to the Suawave test environment https://testapi.suawave.com (mock chains, no real money) and verifies callbacks with the Test callback public key. Only test callbacks (livemode 0) are accepted while it is Yes, and only live callbacks while it is No. New orders get a comment saying they are test-mode orders. Set it back to No before taking real payments.</comment>
+                </field>
+                <field id="test_callback_public_key" translate="label comment" type="textarea" sortOrder="34" showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Test callback public key</label>
+                    <comment>Copy the pubkey field of https://testapi.suawave.com/pubkey/ (the whole PEM, BEGIN and END lines included). Used only while Test mode is Yes; the live key is still read from the Gateway base URL.</comment>
                 </field>
                 <field id="ticker" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Ticker</label>
-                    <comment>Token ticker with the slash, for example trc20/usdt or bep20/usdt.</comment>
+                    <comment>Token ticker with the slash, for example trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.</comment>
                 </field>
                 <field id="payout_address" translate="label comment" type="text" sortOrder="50" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Payout address</label>

@@ -1,5 +1,7 @@
 # @suawave/mcp
 
+[![Suawave MCP server](https://mcprush.com/badge/suawave-mcp/card.svg)](https://mcprush.com/to/suawave-mcp?ref=badge)
+
 Model Context Protocol server for the Suawave API. This package is a launcher: on install it downloads the prebuilt `suawave-mcp` binary for your platform from the project's GitHub release and checks its SHA-256 against the release `SHA256SUMS`.
 
 Supported: macOS, Linux (x64, arm64) and Windows (x64).

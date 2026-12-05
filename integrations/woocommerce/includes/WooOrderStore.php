@@ -17,6 +17,8 @@ final class WooOrderStore implements OrderStore
     public const DETECTED = '_suawave_detected';
     public const PAID_NONCE = '_suawave_paid_nonce';
     public const PAID_ADDRESS = '_suawave_paid_address';
+    public const TEST_MODE = '_suawave_test_mode';
+    public const TEST_MODE_NOTE = 'Suawave test-mode order: created on the Suawave test environment (mock chains). No real funds were or will be received for this payment.';
 
     private const ATTEMPT_FIELDS = ['nonce', 'address', 'coin', 'ticker', 'amount', 'minimum', 'expires_at'];
 
@@ -105,6 +107,10 @@ final class WooOrderStore implements OrderStore
         }
         $order->update_meta_data('_suawave_received', $totals->received);
         $order->delete_meta_data('_suawave_qr');
+        if (($attempt['test_mode'] ?? false) === true && $order->get_meta(self::TEST_MODE) !== 'yes') {
+            $order->update_meta_data(self::TEST_MODE, 'yes');
+            $order->add_order_note(self::TEST_MODE_NOTE);
+        }
         $note = $previousNonce === ''
             ? 'Waiting for the crypto deposit.'
             : sprintf('New Suawave payment attempt with a new deposit address %s. The previous address %s is superseded; an on-time deposit to it still counts for this order until it is paid.', (string) $attempt['address'], $previousAddress);
@@ -133,14 +139,16 @@ final class WooOrderStore implements OrderStore
         $closedOn = PaymentWindow::format((int) $expiresAt, wp_timezone());
         if ((string) $order->get_meta(self::DETECTED) === $nonce) {
             $order->add_order_note(sprintf(
-                __('The Suawave payment window closed on %s. A deposit was detected before it closed and is waiting for confirmation, so the order stays on hold. The deposit address is no longer shown to the customer.', 'suawave-payment'),
+                /* translators: %s: Payment window closing date and time. */
+                __('The Suawave payment window closed on %s. A deposit was detected before it closed and is waiting for confirmation, so the order stays on hold. The deposit address is no longer shown to the customer.', 'suawave-payments'),
                 $closedOn
             ));
             $order->save();
             return true;
         }
         $note = sprintf(
-            __('The Suawave payment window closed on %s without a confirmed payment. The deposit address is no longer shown to the customer; paying the order again issues a new address.', 'suawave-payment'),
+            /* translators: %s: Payment window closing date and time. */
+            __('The Suawave payment window closed on %s without a confirmed payment. The deposit address is no longer shown to the customer; paying the order again issues a new address.', 'suawave-payments'),
             $closedOn
         );
         if ($order->has_status('on-hold')) {

@@ -6,6 +6,8 @@ namespace Suawave\Payment\Core;
 
 class CallbackProcessor
 {
+    private const TEST_LIVEMODE = '0';
+
     public function __construct(
         private readonly SignatureVerifier $verifier,
         private readonly PublicKeyProvider $keys,
@@ -37,6 +39,11 @@ class CallbackProcessor
         if ($fields === null) {
             return CallbackResponse::rejected(400, 'malformed callback');
         }
+        if ($this->isTestCallback($fields) !== $request->testMode) {
+            return CallbackResponse::rejected(403, $request->testMode
+                ? 'live callback refused while test mode is on'
+                : 'test callback refused while test mode is off');
+        }
         $uuid = $fields['uuid'] ?? '';
         $pending = $fields['pending'] ?? '';
         if ($uuid === '' || strlen($uuid) > 64 || ($pending !== '0' && $pending !== '1')) {
@@ -59,6 +66,11 @@ class CallbackProcessor
             return false;
         }
         return $this->verifier->verify($fresh, $signature, $signedBytes);
+    }
+
+    private function isTestCallback(array $fields): bool
+    {
+        return array_key_exists('livemode', $fields) && $fields['livemode'] === self::TEST_LIVEMODE;
     }
 
     private function handleConfirmed(string $uuid, array $fields): CallbackResponse
@@ -166,6 +178,7 @@ class CallbackProcessor
         if ($body === null) {
             return null;
         }
+        unset($query['livemode']);
         $body = $this->onlyStrings($body);
         $query = $this->onlyStrings($query);
         if ($body === null || $query === null) {

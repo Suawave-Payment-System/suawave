@@ -1,6 +1,6 @@
 # suawave Go client
 
-Go client for Suawave: call the public no-registration endpoints and the authenticated merchant API, and verify the callbacks the gateway sends you. Standard library only, no dependencies. Amounts are always decimal strings (`"100.50"`); the library never converts them to floating point and neither should you.
+Go client for [Suawave](https://suawave.com/) ([API documentation](https://suawave.com/docs/)): call the public no-registration endpoints and the authenticated merchant API, and verify the callbacks the gateway sends you. Standard library only, no dependencies. Amounts are always decimal strings (`"100.50"`); the library never converts them to floating point and neither should you.
 
 The module path is `github.com/Suawave-Payment-System/suawave/sdk/go` and the package name is `suawave`. The public source lives in the GitHub organisation `Suawave-Payment-System`. An empty base URL defaults to `https://api.suawave.com`.
 
@@ -210,6 +210,28 @@ Merchant-API payments send `X-Gateway-Signature: v1=<hex>` webhooks instead of R
 
 Deduplicate on `event.ID`. Webhooks are notifications only: confirm with `GetPayment` before you ship goods.
 
+## Test mode
+
+`https://testapi.suawave.com` (`suawave.TestBaseURL`) runs the same public API on mock chains: no real money moves. It signs callbacks with its own key, so fetch the key from the test host and never mix it with the production key. Every test response and every test callback carries `"livemode": "0"`; production callbacks never carry the field.
+
+```go
+client, err := suawave.New(suawave.TestBaseURL, "")
+order, err := client.PublicCreate(ctx, "trc20/usdt", suawave.PublicCreateParams{Callback: callbackURL, Address: payout, Pending: true})
+key, err := client.PublicCallbackKey(ctx)
+
+dep, err := client.SimulateDeposit(ctx, "trc20/usdt", suawave.SimulateDepositParams{Callback: order.CallbackURL, Value: "25"})
+fmt.Println(dep.TxidIn, dep.ValueCoin, dep.Forwarded)
+
+list, err := client.TestDeposits(ctx, "trc20/usdt", order.CallbackURL)
+for _, d := range list.Deposits {
+	fmt.Println(d.TxidIn, d.State, d.TxidOut)
+}
+```
+
+`SimulateDeposit` sends a deposit to the order's `address_in` on the mock chain; an empty `Value` means the ticker minimum. The deposit then goes through detection and forwarding and your callback URL receives the normal signed pending and confirmed callbacks. An unknown ticker and callback pair answers 404, bad parameters 400, and too many calls 429 (`IsRateLimited()`, `RetryAfter`). Both helpers exist only on the test host.
+
+A verified callback exposes the field as `cb.Livemode` and `cb.IsTestMode()`. Reject a callback with `IsTestMode()` in production and one without it in your test setup, in addition to the signature check.
+
 ## Operations
 
 | Method | Endpoint |
@@ -228,6 +250,8 @@ Deduplicate on `event.ID`. Webhooks are notifications only: confirm with `GetPay
 | `PublicConvert` | `GET /convert/` |
 | `PublicTickerConvert` | `GET /{ticker}/convert/` |
 | `PublicCallbackKey` | `GET /pubkey/` (returns a parsed key) |
+| `SimulateDeposit` | `POST /test_helpers/{ticker}/deposit/` (test environment only) |
+| `TestDeposits` | `GET /test_helpers/{ticker}/deposits/` (test environment only) |
 
 Public tickers contain a slash, for example `trc20/usdt`. The `/v1` calls need an API key; public calls never send it.
 

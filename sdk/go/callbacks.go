@@ -141,6 +141,7 @@ type PublicCallback struct {
 	FeeCoin                   string `json:"fee_coin,omitempty"`
 	ValueCoinConvert          string `json:"value_coin_convert,omitempty"`
 	ValueForwardedCoinConvert string `json:"value_forwarded_coin_convert,omitempty"`
+	Livemode                  string `json:"livemode,omitempty"`
 }
 
 func (p PublicCallback) Kind() PublicCallbackKind {
@@ -151,6 +152,8 @@ func (p PublicCallback) Kind() PublicCallbackKind {
 }
 
 func (p PublicCallback) IsPending() bool { return p.Kind() == CallbackPending }
+
+func (p PublicCallback) IsTestMode() bool { return p.Livemode == "0" }
 
 func decodeVerified(in IncomingCallback) (PublicCallback, error) {
 	if in.Method == http.MethodGet {
@@ -211,6 +214,7 @@ func DecodePublicCallbackValues(values url.Values) (PublicCallback, error) {
 		FeeCoin:                   values.Get("fee_coin"),
 		ValueCoinConvert:          values.Get("value_coin_convert"),
 		ValueForwardedCoinConvert: values.Get("value_forwarded_coin_convert"),
+		Livemode:                  values.Get("livemode"),
 	})
 }
 

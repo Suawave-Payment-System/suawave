@@ -9,14 +9,15 @@ use Configuration;
 final class PrestashopPublicKeyProvider implements PublicKeyProvider
 {
     public const SETTING = 'SUAWAVE_PUBKEY';
+    public const TEST_SETTING = 'SUAWAVE_TEST_PUBKEY';
 
-    public function __construct(private readonly GatewayClient $client)
+    public function __construct(private readonly GatewayClient $client, private readonly string $setting = self::SETTING)
     {
     }
 
     public function current(): string
     {
-        $stored = Configuration::get(self::SETTING);
+        $stored = Configuration::get($this->setting);
         if (is_string($stored) && $stored !== '') {
             return $stored;
         }
@@ -27,7 +28,7 @@ final class PrestashopPublicKeyProvider implements PublicKeyProvider
     {
         $key = $this->client->publicKey();
         new SignatureVerifier($key);
-        Configuration::updateValue(self::SETTING, $key);
+        Configuration::updateValue($this->setting, $key);
         return $key;
     }
 }

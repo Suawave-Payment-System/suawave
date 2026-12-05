@@ -68,6 +68,16 @@ final class InstructionsTemplateTest extends TestCase
         self::assertSame(['Pay before' => gmdate('Y-m-d H:i', $deadline) . ' (UTC)'], $this->infoLines());
     }
 
+    public function testTestModeOrderShowsTheTestModeLineInThePaymentInformation(): void
+    {
+        $deadline = $this->deadlineIn(3600);
+        $this->shop->order->payment->setAdditionalInformation(Config::TEST_MODE_INFO_KEY, '1');
+        self::assertSame([
+            'Pay before' => gmdate('Y-m-d H:i', $deadline) . ' (UTC)',
+            'Mode' => 'Suawave test mode, no real funds',
+        ], $this->infoLines());
+    }
+
     public function testExpiredUnpaidAttemptShowsTheClosedWindowWithTheOrderIdAndARenewForm(): void
     {
         $this->deadlineIn(-60);

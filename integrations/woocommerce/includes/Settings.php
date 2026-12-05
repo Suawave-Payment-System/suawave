@@ -11,6 +11,8 @@ if (!defined('ABSPATH')) {
 final class Settings
 {
     public const OPTION = 'woocommerce_suawave_settings';
+    public const LIVE_BASE_URL = 'https://api.suawave.com';
+    public const TEST_BASE_URL = 'https://testapi.suawave.com';
 
     public static function all(): array
     {
@@ -22,6 +24,21 @@ final class Settings
     {
         $value = self::all()[$name] ?? $default;
         return is_string($value) ? $value : $default;
+    }
+
+    public static function testMode(): bool
+    {
+        return self::get('test_mode', 'no') === 'yes';
+    }
+
+    public static function baseUrl(): string
+    {
+        return self::testMode() ? self::TEST_BASE_URL : self::get('api_base_url', self::LIVE_BASE_URL);
+    }
+
+    public static function callbackPublicKey(): string
+    {
+        return self::get(self::testMode() ? 'test_callback_public_key' : 'callback_public_key');
     }
 
     public static function trustedOrigin(): string
@@ -40,8 +57,8 @@ final class Settings
 
     public static function client(): GatewayClient
     {
-        return new GatewayClient(self::get('api_base_url', 'https://api.suawave.com'), static function (string $url): array {
-            $response = wp_remote_get($url, ['timeout' => 15, 'redirection' => 0, 'headers' => ['Accept' => 'application/json']]);
+        return new GatewayClient(self::baseUrl(), static function (string $url): array {
+            $response = wp_safe_remote_get($url, ['timeout' => 15, 'redirection' => 0, 'headers' => ['Accept' => 'application/json']]);
             if (is_wp_error($response)) {
                 throw new GatewayException(esc_html($response->get_error_message()));
             }
