@@ -7,10 +7,10 @@ use Suawave\Payment\Core\CallbackRequest;
 use Suawave\Payment\Core\CurlTransport;
 use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\GatewayClient;
-use Suawave\Payment\Core\OrderTransaction;
-use Suawave\Payment\Core\PaymentLedger;
-use Suawave\Payment\Core\ProcessedEventStore;
-use Suawave\Payment\Core\PublicKeyProvider;
+use Suawave\Payment\Core\OrderTransactionInterface;
+use Suawave\Payment\Core\PaymentLedgerInterface;
+use Suawave\Payment\Core\ProcessedEventStoreInterface;
+use Suawave\Payment\Core\PublicKeyProviderInterface;
 use Suawave\Payment\Core\SignatureVerifier;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -36,7 +36,7 @@ $callback = $origin . '/suawave/callback/index?' . http_build_query(['order' => 
 $created = $client->createAddress($ticker, $payoutAddress, $callback);
 $expectedAmount = $created['minimum_transaction_coin'];
 
-$keys = new class ($publicKey, $client) implements PublicKeyProvider {
+$keys = new class ($publicKey, $client) implements PublicKeyProviderInterface {
     public function __construct(private string $key, private GatewayClient $client)
     {
     }
@@ -53,7 +53,7 @@ $keys = new class ($publicKey, $client) implements PublicKeyProvider {
     }
 };
 
-$ledger = new class ($reference, $nonce, $created['address_in'], $ticker, $expectedAmount) implements PaymentLedger {
+$ledger = new class ($reference, $nonce, $created['address_in'], $ticker, $expectedAmount) implements PaymentLedgerInterface {
     public ?ExpectedPayment $payment;
     public int $applied = 0;
 
@@ -88,7 +88,7 @@ $ledger = new class ($reference, $nonce, $created['address_in'], $ticker, $expec
     }
 };
 
-$events = new class implements ProcessedEventStore {
+$events = new class implements ProcessedEventStoreInterface {
     private array $seen = [];
 
     public function claim(string $eventUuid, string $orderReference, string $depositTransaction): bool
@@ -101,7 +101,7 @@ $events = new class implements ProcessedEventStore {
     }
 };
 
-$transactions = new class implements OrderTransaction {
+$transactions = new class implements OrderTransactionInterface {
     public function runLocked(string $orderReference, callable $work): mixed
     {
         return $work();

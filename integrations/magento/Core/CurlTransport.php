@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-class CurlTransport implements HttpTransport
+class CurlTransport implements HttpTransportInterface
 {
     private const TIMEOUT_SECONDS = 15;
     private const MAXIMUM_BODY_BYTES = 1048576;

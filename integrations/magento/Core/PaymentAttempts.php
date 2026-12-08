@@ -13,8 +13,8 @@ class PaymentAttempts
     public const CHANGED = 'changed';
 
     public function __construct(
-        private readonly AttemptLedger $ledger,
-        private readonly OrderTransaction $transactions
+        private readonly AttemptLedgerInterface $ledger,
+        private readonly OrderTransactionInterface $transactions
     ) {
     }
 

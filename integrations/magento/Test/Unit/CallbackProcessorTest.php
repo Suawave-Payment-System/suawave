@@ -7,14 +7,14 @@ namespace Suawave\Payment\Test\Unit;
 use Suawave\Payment\Core\CallbackProcessor;
 use Suawave\Payment\Core\CallbackRequest;
 use Suawave\Payment\Core\ExpectedPayment;
-use Suawave\Payment\Core\OrderTransaction;
-use Suawave\Payment\Core\PaymentLedger;
-use Suawave\Payment\Core\ProcessedEventStore;
-use Suawave\Payment\Core\PublicKeyProvider;
+use Suawave\Payment\Core\OrderTransactionInterface;
+use Suawave\Payment\Core\PaymentLedgerInterface;
+use Suawave\Payment\Core\ProcessedEventStoreInterface;
+use Suawave\Payment\Core\PublicKeyProviderInterface;
 use Suawave\Payment\Core\SignatureVerifier;
 use PHPUnit\Framework\TestCase;
 
-final class MemoryKeys implements PublicKeyProvider
+final class MemoryKeys implements PublicKeyProviderInterface
 {
     public int $refreshes = 0;
 
@@ -35,7 +35,7 @@ final class MemoryKeys implements PublicKeyProvider
     }
 }
 
-final class MemoryLedger implements PaymentLedger
+final class MemoryLedger implements PaymentLedgerInterface
 {
     public array $applied = [];
     public array $reconcileNotes = [];
@@ -95,7 +95,7 @@ final class MemoryLedger implements PaymentLedger
     }
 }
 
-final class MemoryEvents implements ProcessedEventStore
+final class MemoryEvents implements ProcessedEventStoreInterface
 {
     public array $seen = [];
     public array $deposits = [];
@@ -113,7 +113,7 @@ final class MemoryEvents implements ProcessedEventStore
     }
 }
 
-final class RecordingTransaction implements OrderTransaction
+final class RecordingTransaction implements OrderTransactionInterface
 {
     public array $log = [];
     public int $depth = 0;

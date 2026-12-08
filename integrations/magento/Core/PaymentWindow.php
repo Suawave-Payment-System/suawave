@@ -11,7 +11,8 @@ class PaymentWindow
         if ($value === null || $value === '') {
             return null;
         }
-        if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/D', $value) !== 1) {
+        $pattern = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/D';
+        if (!is_string($value) || preg_match($pattern, $value) !== 1) {
             throw new GatewayException('gateway returned an invalid expires_at');
         }
         try {

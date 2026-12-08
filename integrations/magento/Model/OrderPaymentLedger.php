@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Suawave\Payment\Model;
 
 use Suawave\Payment\Core\ExpectedPayment;
-use Suawave\Payment\Core\AttemptLedger;
+use Suawave\Payment\Core\AttemptLedgerInterface;
 use Suawave\Payment\Core\Decimal;
 use Magento\Framework\DB\TransactionFactory;
 use Magento\Sales\Api\OrderRepositoryInterface;
@@ -14,7 +14,7 @@ use Magento\Sales\Model\Order\Invoice;
 use Magento\Sales\Model\OrderFactory;
 use Magento\Sales\Model\Service\InvoiceService;
 
-class OrderPaymentLedger implements AttemptLedger
+class OrderPaymentLedger implements AttemptLedgerInterface
 {
     public const NONCE = ExpectedPayment::NONCE;
     public const ADDRESS = ExpectedPayment::ADDRESS;
@@ -75,7 +75,9 @@ class OrderPaymentLedger implements AttemptLedger
         string $depositAmount
     ): void {
         $order = $this->loadOrFail($orderReference);
-        $order->addCommentToStatusHistory(sprintf(self::RECONCILE_NOTE, $depositTransaction, Decimal::plain($depositAmount), $eventUuid));
+        $order->addCommentToStatusHistory(
+            sprintf(self::RECONCILE_NOTE, $depositTransaction, Decimal::plain($depositAmount), $eventUuid)
+        );
         $this->orders->save($order);
     }
 

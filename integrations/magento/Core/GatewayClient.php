@@ -12,7 +12,7 @@ class GatewayClient
 
     public function __construct(
         string $baseUrl,
-        private readonly HttpTransport $transport
+        private readonly HttpTransportInterface $transport
     ) {
         $this->baseUrl = rtrim($baseUrl, '/');
     }
@@ -98,7 +98,9 @@ class GatewayClient
 
     private function failureMessage(HttpResponse $response, mixed $decoded): string
     {
-        $detail = is_array($decoded) && is_string($decoded['error'] ?? null) ? $decoded['error'] : 'unexpected response';
+        $detail = is_array($decoded) && is_string($decoded['error'] ?? null)
+            ? $decoded['error']
+            : 'unexpected response';
         return 'gateway answered ' . $response->status . ': ' . substr($detail, 0, 200);
     }
 }

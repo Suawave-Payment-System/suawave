@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Model;
 
-use Suawave\Payment\Core\ProcessedEventStore;
+use Suawave\Payment\Core\ProcessedEventStoreInterface;
 use Magento\Framework\App\ResourceConnection;
 
-class DatabaseEventStore implements ProcessedEventStore
+class DatabaseEventStore implements ProcessedEventStoreInterface
 {
     public function __construct(
         private readonly ResourceConnection $resource

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-interface PaymentLedger
+interface PaymentLedgerInterface
 {
     public function find(string $orderReference): ?ExpectedPayment;
 

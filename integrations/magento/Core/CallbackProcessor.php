@@ -10,10 +10,10 @@ class CallbackProcessor
 
     public function __construct(
         private readonly SignatureVerifier $verifier,
-        private readonly PublicKeyProvider $keys,
-        private readonly PaymentLedger $ledger,
-        private readonly ProcessedEventStore $events,
-        private readonly OrderTransaction $transactions
+        private readonly PublicKeyProviderInterface $keys,
+        private readonly PaymentLedgerInterface $ledger,
+        private readonly ProcessedEventStoreInterface $events,
+        private readonly OrderTransactionInterface $transactions
     ) {
     }
 
@@ -94,7 +94,15 @@ class CallbackProcessor
 
         return $this->transactions->runLocked(
             $reference,
-            fn (): CallbackResponse => $this->applyConfirmed($reference, $nonce, $address, $coin, $uuid, $deposit, $amount)
+            fn (): CallbackResponse => $this->applyConfirmed(
+                $reference,
+                $nonce,
+                $address,
+                $coin,
+                $uuid,
+                $deposit,
+                $amount
+            )
         );
     }
 
@@ -125,12 +133,24 @@ class CallbackProcessor
         $received = $attempt === null ? $current->receivedAmount : $current->previous[$attempt]['received'];
         $expected = $attempt === null ? $current->expectedAmount : $current->previous[$attempt]['expected'];
         $total = Decimal::add($received, $amount);
-        $this->ledger->applyDeposit($reference, $uuid, $deposit, $amount, $total, Decimal::atLeast($total, $expected), $attempt);
+        $this->ledger->applyDeposit(
+            $reference,
+            $uuid,
+            $deposit,
+            $amount,
+            $total,
+            Decimal::atLeast($total, $expected),
+            $attempt
+        );
         return CallbackResponse::acknowledged();
     }
 
-    private function matchingAttempt(ExpectedPayment $current, string $nonce, string $address, string $coin): int|false|null
-    {
+    private function matchingAttempt(
+        ExpectedPayment $current,
+        string $nonce,
+        string $address,
+        string $coin
+    ): int|false|null {
         if ($this->matches($current->nonce, $current->depositAddress, $current->ticker, $nonce, $address, $coin)) {
             return null;
         }

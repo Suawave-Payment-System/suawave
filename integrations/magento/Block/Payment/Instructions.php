@@ -49,7 +49,12 @@ class Instructions extends Template
             $reference,
             $now,
             fn (int $expiresAt): string => $this->formatter->format($expiresAt, $storeId),
-            fn (string $ticker, string $address, string $amount): ?string => $this->qrCode($ticker, $address, $amount, $storeId)
+            fn (string $ticker, string $address, string $amount): ?string => $this->qrCode(
+                $ticker,
+                $address,
+                $amount,
+                $storeId
+            )
         );
         $details['renew_url'] = $this->getUrl('suawave/payment/renew');
         $details['order_entity'] = (string) (int) $this->getRequest()->getParam('order_id');

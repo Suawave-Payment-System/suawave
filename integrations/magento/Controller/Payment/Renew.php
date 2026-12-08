@@ -48,6 +48,9 @@ class Renew implements HttpPostActionInterface
             $this->messages->addErrorMessage($failure->getMessage());
         }
         $entityId = (int) $this->request->getParam('order_id');
-        return $this->redirects->create()->setPath('suawave/payment/index', $entityId > 0 ? ['order_id' => $entityId] : []);
+        return $this->redirects->create()->setPath(
+            'suawave/payment/index',
+            $entityId > 0 ? ['order_id' => $entityId] : []
+        );
     }
 }

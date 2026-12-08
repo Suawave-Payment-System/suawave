@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Suawave\Payment\Model;
 
 use Suawave\Payment\Core\InvalidKeyException;
-use Suawave\Payment\Core\PublicKeyProvider;
+use Suawave\Payment\Core\PublicKeyProviderInterface;
 use Magento\Framework\App\CacheInterface;
 
-class CachedPublicKeyProvider implements PublicKeyProvider
+class CachedPublicKeyProvider implements PublicKeyProviderInterface
 {
     private const CACHE_ID = 'suawave_gateway_callback_public_key';
     private const LIFETIME_SECONDS = 86400;

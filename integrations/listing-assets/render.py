@@ -228,7 +228,7 @@ def sheet(listing, platform, label):
     for item in field(listing, platform, 'faq'):
         lines += ['**%s**' % item['q'], '', item['a'], '']
     lines += ['## Changelog and release notes', '']
-    for entry in product['changelog']:
+    for entry in field(listing, platform, 'changelog'):
         lines += ['Version %s' % entry['version']] + ['- ' + n for n in entry['notes']] + ['']
     lines += ['## Support and links', '', '- Support email: ' + product['support_email'], '- Support URL: ' + product['support_url'],
               '- Documentation: ' + product['docs_url'], '- Website: ' + product['website_url'], '']

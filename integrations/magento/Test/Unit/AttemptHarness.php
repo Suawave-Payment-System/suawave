@@ -10,10 +10,10 @@ use Suawave\Payment\Core\CallbackResponse;
 use Suawave\Payment\Core\Checkout;
 use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\GatewayClient;
-use Suawave\Payment\Core\OrderTransaction;
+use Suawave\Payment\Core\OrderTransactionInterface;
 use Suawave\Payment\Core\PaymentAttempts;
-use Suawave\Payment\Core\ProcessedEventStore;
-use Suawave\Payment\Core\PublicKeyProvider;
+use Suawave\Payment\Core\ProcessedEventStoreInterface;
+use Suawave\Payment\Core\PublicKeyProviderInterface;
 use Suawave\Payment\Core\SignatureVerifier;
 use Suawave\Payment\Model\Config;
 use Suawave\Payment\Model\OrderPaymentLedger;
@@ -60,7 +60,7 @@ final class AttemptPayment
     }
 }
 
-final class LockingTransaction implements OrderTransaction
+final class LockingTransaction implements OrderTransactionInterface
 {
     public array $log = [];
     public int $depth = 0;
@@ -146,7 +146,7 @@ final class AttemptHarness
         $this->ledger = new OrderPaymentLedger($factory, $this->repository, $this->invoices, new TransactionFactory());
         $this->attempts = new PaymentAttempts($this->ledger, $this->transaction);
         $pem = self::$pair->publicPem;
-        $keys = new class ($pem) implements PublicKeyProvider {
+        $keys = new class ($pem) implements PublicKeyProviderInterface {
             public function __construct(private string $pem)
             {
             }
@@ -161,7 +161,7 @@ final class AttemptHarness
                 return $this->pem;
             }
         };
-        $events = new class implements ProcessedEventStore {
+        $events = new class implements ProcessedEventStoreInterface {
             private array $seen = [];
 
             public function claim(string $eventUuid, string $orderReference, string $depositTransaction): bool

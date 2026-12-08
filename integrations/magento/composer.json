@@ -1,7 +1,7 @@
 {
     "name": "suawave/module-payment",
     "description": "Accept stablecoin payments such as USDT in Magento 2. An order is paid only after a signed callback verifies.",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "type": "magento2-module",
     "homepage": "https://suawave.com/integrations/magento.html",
     "support": {

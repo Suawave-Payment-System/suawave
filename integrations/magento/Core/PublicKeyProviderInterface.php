@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-interface PublicKeyProvider
+interface PublicKeyProviderInterface
 {
     public function current(): string;
 

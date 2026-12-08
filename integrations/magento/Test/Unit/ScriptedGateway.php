@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Suawave\Payment\Test\Unit;
 
 use Suawave\Payment\Core\HttpResponse;
-use Suawave\Payment\Core\HttpTransport;
+use Suawave\Payment\Core\HttpTransportInterface;
 
-final class ScriptedGateway implements HttpTransport
+final class ScriptedGateway implements HttpTransportInterface
 {
     public array $urls = [];
 

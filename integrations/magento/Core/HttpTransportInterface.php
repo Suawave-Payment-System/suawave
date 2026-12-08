@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-interface HttpTransport
+interface HttpTransportInterface
 {
     public function get(string $url): HttpResponse;
 }

@@ -35,7 +35,10 @@ class NoteExpiredPayments
                 try {
                     $this->noter->noteIfDue($order, $now);
                 } catch (\Throwable $failure) {
-                    $this->logger->error('Suawave expiry note failed for order ' . $order->getIncrementId() . ': ' . $failure->getMessage());
+                    $this->logger->error(
+                        'Suawave expiry note failed for order ' . $order->getIncrementId()
+                        . ': ' . $failure->getMessage()
+                    );
                 }
             }
         } while ($seen === self::BATCH);

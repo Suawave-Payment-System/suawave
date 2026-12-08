@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Model;
 
-use Suawave\Payment\Core\OrderTransaction;
+use Suawave\Payment\Core\OrderTransactionInterface;
 use Magento\Framework\App\ResourceConnection;
 
-class DatabaseOrderTransaction implements OrderTransaction
+class DatabaseOrderTransaction implements OrderTransactionInterface
 {
     public function __construct(
         private readonly ResourceConnection $resource

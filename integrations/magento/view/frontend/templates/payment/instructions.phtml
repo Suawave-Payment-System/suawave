@@ -12,7 +12,8 @@ if ($details === null) {
     <h2><?= $escaper->escapeHtml(__('Payment received')) ?></h2>
     <p><?= $escaper->escapeHtml(__('The crypto payment for order %1 is paid. No further transfer is needed.', $details['order_id'])) ?></p>
 </div>
-<?php return; endif; ?>
+    <?php return;
+endif; ?>
 <?php if ($details['state'] === 'closed'): ?>
 <div class="suawave-instructions suawave-instructions-closed">
     <h2><?= $escaper->escapeHtml(__('Payment window closed')) ?></h2>
@@ -25,7 +26,8 @@ if ($details === null) {
         <button type="submit" class="action primary"><?= $escaper->escapeHtml(__('Get a new payment address')) ?></button>
     </form>
 </div>
-<?php return; endif; ?>
+    <?php return;
+endif; ?>
 <div class="suawave-instructions">
     <h2><?= $escaper->escapeHtml(__('Complete your crypto payment')) ?></h2>
     <p>

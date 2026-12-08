@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-interface AttemptLedger extends PaymentLedger
+interface AttemptLedgerInterface extends PaymentLedgerInterface
 {
     public function replaceAttempt(string $orderReference, array $opened): void;
 

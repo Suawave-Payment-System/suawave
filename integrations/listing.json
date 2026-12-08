@@ -111,6 +111,21 @@
       "description": "WooCommerce and WordPress stablecoin payment plugin with RSA-signed callbacks."
     },
     "magento": {
+      "changelog": [
+        {
+          "version": "1.0.1",
+          "notes": [
+            "Coding standard cleanup for the Adobe Commerce Marketplace review, with no change to payment behaviour.",
+            "Adds the MIT licence file."
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "notes": [
+            "First release."
+          ]
+        }
+      ],
       "title": "Suawave Payments",
       "short": "Accept stablecoin payments such as USDT in Magento 2. An order is paid only after a signed callback verifies.",
       "long": [

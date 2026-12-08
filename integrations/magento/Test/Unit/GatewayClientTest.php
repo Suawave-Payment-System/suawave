@@ -8,10 +8,10 @@ use Suawave\Payment\Core\Decimal;
 use Suawave\Payment\Core\GatewayClient;
 use Suawave\Payment\Core\GatewayException;
 use Suawave\Payment\Core\HttpResponse;
-use Suawave\Payment\Core\HttpTransport;
+use Suawave\Payment\Core\HttpTransportInterface;
 use PHPUnit\Framework\TestCase;
 
-final class RecordingTransport implements HttpTransport
+final class RecordingTransport implements HttpTransportInterface
 {
     public array $urls = [];
 
