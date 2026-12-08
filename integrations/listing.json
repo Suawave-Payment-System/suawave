@@ -70,6 +70,7 @@
         "Keeps the order on hold after a partial payment and adds a later deposit to the running total.",
         "Calculates amounts as exact decimal strings, never as floating point numbers.",
         "Works with WooCommerce 8 or newer and declares compatibility with HPOS (custom order tables).",
+        "Test mode against the Suawave test environment (mock chains, no real money) with its own callback public key.",
         "Has no bundled third-party code and no runtime dependencies."
       ],
       "faq": [
@@ -80,6 +81,10 @@
         {
           "q": "Where do I get the callback public key?",
           "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings, turning `\\n` into real line breaks."
+        },
+        {
+          "q": "How do I test without real money?",
+          "a": "Tick \"Test mode\" and paste the `pubkey` field of `https://testapi.suawave.com/pubkey/` into \"Test callback public key\". The plugin then uses `https://testapi.suawave.com` (mock chains), accepts only test callbacks (`livemode=0`) and marks each new order with a \"Suawave test-mode order\" note. A test deposit is made with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>`. With test mode off, test callbacks are refused and never mark an order paid."
         },
         {
           "q": "Can a customer pay less than the order total?",

@@ -4,15 +4,30 @@ Accept stablecoin payments (for example USDT on TRON or BSC) in a Magento 2 stor
 
 The module talks to the gateway's public, no-registration API. No account, API key or shared secret is needed.
 
+Website: https://suawave.com. Magento page: https://suawave.com/integrations/magento.html. Packagist: https://packagist.org/packages/suawave/module-payment.
+
 ## Requirements
 
-- Magento Open Source or Adobe Commerce 2.4.4 or newer, PHP 8.3 or newer.
+- Magento Open Source or Adobe Commerce 2.4.7 or newer, PHP 8.3 or newer.
 - PHP extensions `bcmath`, `curl`, `json`, `openssl`.
 - A gateway you can reach over HTTPS (HTTP only against a mock gateway).
 - A store that the gateway can reach over HTTPS from the public internet. Callbacks to private, loopback or link-local addresses are refused by the gateway.
 - A payout wallet address on the network of the ticker you choose.
 
 ## Install
+
+With Composer, from the Magento root:
+
+```
+composer require suawave/module-payment
+bin/magento module:enable Suawave_Payment
+bin/magento setup:upgrade
+bin/magento setup:di:compile
+bin/magento setup:static-content:deploy -f
+bin/magento cache:flush
+```
+
+Alternatively, copy the module into `app/code`:
 
 ```
 mkdir -p app/code/Suawave/Payment
