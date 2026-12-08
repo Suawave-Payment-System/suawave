@@ -2,6 +2,7 @@
     "name": "suawave/suawave-woocommerce",
     "description": "WooCommerce and WordPress stablecoin payment plugin with RSA-signed callbacks.",
     "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
     "require": {
         "php": ">=8.3",
         "ext-bcmath": "*",

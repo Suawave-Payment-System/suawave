@@ -104,3 +104,7 @@ php scripts/mock_payment.php <base-url> <payout-address> \
 ```
 
 It fetches the public key, starts a small callback receiver on `--listen`, creates a deposit address with that receiver as the callback, mines and finalizes a mock deposit through the loopback control endpoint, then waits for the signed callback, verifies it with the module's verifier and checks that a tampered copy is rejected. Without `--control-url` it prints the address and waits for you to send funds. The callback host must be accepted by the gateway's callback URL checks (plain `http` loopback is only possible in a mock environment).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

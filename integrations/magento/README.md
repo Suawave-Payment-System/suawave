@@ -139,4 +139,4 @@ It reads the gateway public key, creates a deposit address with a local callback
 
 ## License
 
-QR codes come from the gateway itself, so no QR library is bundled and no third-party license applies.
+MIT, see [LICENSE](LICENSE). QR codes come from the gateway itself, so no QR library is bundled and no third-party license applies.

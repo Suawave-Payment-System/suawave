@@ -137,3 +137,7 @@ The classes in `system/library/suawave` need no change (they have no OpenCart de
 - Table creation runs from the admin model's `install()` as in 4.x.
 
 The 3.x port is not included and was not tested.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

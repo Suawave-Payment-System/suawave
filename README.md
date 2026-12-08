@@ -112,4 +112,14 @@ You choose the asset and chain in the settings, for example `trc20/usdt` on TRON
 - 🌐 Website: https://suawave.com
 - 💬 Support: support@suawave.com (help pages at https://suawave.com/docs)
 
+## License
+
+| Package | Licence |
+|---|---|
+| `sdk/go`, `sdk/js`, `cmd/mcp/npm` | MIT |
+| `integrations/magento`, `integrations/opencart`, `integrations/prestashop` | MIT |
+| `integrations/woocommerce` | GPL-2.0-or-later |
+
+Each package carries its own `LICENSE` file.
+
 <p align="center"><sub>Built by Suawave. The gateway itself is a separate, private service; this repository holds everything a merchant or developer installs.</sub></p>

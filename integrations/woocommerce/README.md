@@ -109,4 +109,4 @@ It returns the address, amount, minimum and QR data URI to show. When the confir
 
 ## License
 
-GPL-2.0-or-later.
+GPL-2.0-or-later, see [LICENSE](LICENSE).

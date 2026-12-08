@@ -2,7 +2,7 @@
   "name": "suawave/opencart",
   "description": "Accept stablecoin payments such as USDT in OpenCart. An order is paid only after a signed callback verifies.",
   "type": "project",
-  "license": "proprietary",
+  "license": "MIT",
   "require": {
     "php": ">=8.3",
     "ext-bcmath": "*",

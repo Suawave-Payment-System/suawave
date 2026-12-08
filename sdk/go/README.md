@@ -270,3 +270,7 @@ client, err := suawave.New(baseURL, apiKey,
 ```
 
 The default timeout is 30 seconds. Pass a `context` with a deadline to bound a single call.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

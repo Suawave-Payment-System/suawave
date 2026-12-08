@@ -38,3 +38,7 @@ The public tools need no key. Set `SUAWAVE_MCP_KEY` to a merchant API key to ena
 | `SUAWAVE_MCP_BIN` | Use this binary instead of the downloaded one (skips the download). |
 | `SUAWAVE_MCP_SKIP_DOWNLOAD` | Skip the download on install. |
 | `SUAWAVE_MCP_RELEASE_URL` | Download from this release URL instead of GitHub. |
+
+## License
+
+MIT, see [LICENSE](LICENSE).

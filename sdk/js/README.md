@@ -160,3 +160,7 @@ node scripts/e2e.mjs https://api.example.test <api-key> --wait-for-status settle
 The first form creates a payment and exercises the API. With `--wait-for-status` the script prints the deposit address and polls until you deposit on the mock chain and the payment reaches that status.
 
 The API base URL defaults to `https://api.suawave.com` when `baseUrl` is omitted, or to `https://testapi.suawave.com` with `testMode: true`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
