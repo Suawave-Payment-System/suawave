@@ -23,7 +23,7 @@
       },
       {
         "q": "Where do I get the callback public key?",
-        "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings, turning `\\n` into real line breaks."
+        "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings as shown. The `\\n` sequences and the surrounding quotes are accepted."
       },
       {
         "q": "Can a customer pay less than the order total?",
@@ -64,7 +64,7 @@
         "The payout address is your own wallet. Every deposit is forwarded there."
       ],
       "features": [
-        "Shows the deposit address, the amount, the network, the minimum deposit and a QR code on the thank-you page and in the order email.",
+        "Shows the deposit address, the amount, the network and the minimum deposit on the thank-you page and in the order email, and a QR code on the thank-you page.",
         "Verifies every callback with the API public key (RSA-SHA256) before reading it.",
         "Ignores repeated deliveries of the same callback.",
         "Keeps the order on hold after a partial payment and adds a later deposit to the running total.",
@@ -80,7 +80,7 @@
         },
         {
           "q": "Where do I get the callback public key?",
-          "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings, turning `\\n` into real line breaks."
+          "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings as shown. The `\\n` sequences and the surrounding quotes are accepted."
         },
         {
           "q": "How do I test without real money?",
@@ -105,6 +105,21 @@
         "payments",
         "woocommerce",
         "usdt"
+      ],
+      "changelog": [
+        {
+          "version": "1.0.1",
+          "notes": [
+            "After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it.",
+            "The callback public key can be pasted as shown by the API."
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "notes": [
+            "First release."
+          ]
+        }
       ]
     },
     "woocommerce_composer": {
@@ -112,6 +127,13 @@
     },
     "magento": {
       "changelog": [
+        {
+          "version": "1.0.2",
+          "notes": [
+            "After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it.",
+            "The callback public key can be pasted as shown by the API."
+          ]
+        },
         {
           "version": "1.0.1",
           "notes": [
@@ -148,6 +170,21 @@
         "crypto",
         "stablecoin",
         "usdt"
+      ],
+      "changelog": [
+        {
+          "version": "1.0.1",
+          "notes": [
+            "After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it.",
+            "The callback public key can be pasted as shown by the API."
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "notes": [
+            "First release."
+          ]
+        }
       ]
     },
     "opencart": {
@@ -158,6 +195,21 @@
         "crypto",
         "stablecoin",
         "usdt"
+      ],
+      "changelog": [
+        {
+          "version": "1.0.1",
+          "notes": [
+            "After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it.",
+            "The callback public key can be pasted as shown by the API."
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "notes": [
+            "First release."
+          ]
+        }
       ]
     },
     "npm_js": {
@@ -198,5 +250,17 @@
       "title": "Suawave",
       "short": "Create and track stablecoin payments, convert amounts and read the docs of the Suawave API."
     }
+  },
+  "widget": {
+    "title": "No-code widget",
+    "short": "One payment screen for a page, a button or a shared link, with no server required.",
+    "url": "https://suawave.com/widget/",
+    "create_url": "https://pay.suawave.com/new",
+    "docs_url": "https://suawave.com/docs/widget.html",
+    "modes": [
+      "inline",
+      "button",
+      "link"
+    ]
   }
 }

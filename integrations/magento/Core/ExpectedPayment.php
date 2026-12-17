@@ -10,6 +10,7 @@ class ExpectedPayment
     public const ADDRESS = 'suawave_address';
     public const TICKER = 'suawave_ticker';
     public const EXPECTED = 'suawave_expected_amount';
+    public const MINIMUM = 'suawave_minimum';
     public const RECEIVED = 'suawave_received_amount';
     public const PAID = 'suawave_paid';
     public const EXPIRES_AT = 'suawave_expires_at';
@@ -27,7 +28,8 @@ class ExpectedPayment
         public readonly bool $paid,
         public readonly ?int $expiresAt = null,
         public readonly bool $expiryNoted = false,
-        public readonly array $previous = []
+        public readonly array $previous = [],
+        public readonly ?string $minimum = null
     ) {
     }
 
@@ -62,7 +64,8 @@ class ExpectedPayment
             ($info[self::PAID] ?? '0') === '1',
             PaymentWindow::fromStored($info[self::EXPIRES_AT] ?? null),
             ($info[self::EXPIRY_NOTED] ?? '') === $info[self::NONCE],
-            $previous
+            $previous,
+            isset($info[self::MINIMUM]) && is_string($info[self::MINIMUM]) && Decimal::isValid($info[self::MINIMUM]) ? $info[self::MINIMUM] : null
         );
     }
 
@@ -73,6 +76,7 @@ class ExpectedPayment
             self::ADDRESS => $opened['address_in'],
             self::TICKER => $opened['ticker'],
             self::EXPECTED => $opened['expected'],
+            self::MINIMUM => $opened['minimum'] ?? '',
             self::EXPIRES_AT => $opened['expires_at'],
             self::RECEIVED => '0',
             self::PAID => '0',

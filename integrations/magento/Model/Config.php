@@ -56,7 +56,7 @@ class Config
 
     public function testCallbackPublicKey(): string
     {
-        return $this->value('test_callback_public_key');
+        return \Suawave\Payment\Core\PublicKey::normalize($this->value('test_callback_public_key'));
     }
 
     public function client(?int $storeId = null): GatewayClient

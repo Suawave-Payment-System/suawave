@@ -112,12 +112,12 @@ final class InstructionsTemplateTest extends TestCase
         }, '', '');
         $html = TemplateRenderer::render($this->template(), $vars);
 
-        $this->assertSame('12.011184', $vars['suawave_amount']);
-        $this->assertSame(['12.011184'], $qrAmounts);
+        $this->assertSame('10.000001', $vars['suawave_amount']);
+        $this->assertSame(['10.000001'], $qrAmounts);
         $this->assertSame('10.000001', $vars['suawave_minimum']);
         $this->assertSame('5.100000000000000009', $vars['suawave_received']);
-        $this->assertStringContainsString('<strong>12.011184</strong>', $html);
-        $this->assertSame(1, Decimal::compare($vars['suawave_amount'], $record->amount));
+        $this->assertStringContainsString('<strong>10.000001</strong>', $html);
+        $this->assertSame(1, Decimal::compare($vars['suawave_amount'], $record->minimum));
         $this->assertSame('12.011183118544993788', $record->amount);
     }
 
@@ -135,6 +135,31 @@ final class InstructionsTemplateTest extends TestCase
             $this->assertLessThanOrEqual(6, strlen($shown) - strpos($shown, '.') - 1, $stored);
             $this->assertGreaterThanOrEqual(0, Decimal::compare($shown, $stored), $stored);
             $this->assertSame(-1, bccomp(bcsub($shown, $stored, 18), '0.000001', 18), $stored);
+        }
+    }
+
+    public function testPartialAndCoveredPaymentsShowSafeAmountsAndMatchingQr(): void
+    {
+        foreach (['0' => '25.000001', '10' => '15.000001', '20' => '10.000001', '26' => ''] as $received => $expected) {
+            $record = new PaymentRecord(7, 55, 'n', 'bep20/usdt', 'TDepositA', 'TPayout', '25.000000000000000001', '10.000000000000000001', (string) $received, PaymentRecord::AWAITING, self::DEADLINE);
+            $amounts = [];
+            $vars = InstructionsView::variables($record, 55, 'R', '', self::DEADLINE - 1, function (PaymentRecord $record, string $amount) use (&$amounts): string {
+                $amounts[] = $amount;
+                return self::QR;
+            }, '', '');
+            $html = TemplateRenderer::render($this->template(), $vars);
+            if ($expected === '') {
+                self::assertSame([], $amounts);
+                self::assertStringContainsString('Do not send more funds.', $html);
+                self::assertStringNotContainsString('TDepositA', $html);
+                self::assertStringNotContainsString('<img', $html);
+            } else {
+                self::assertSame([$expected], $amounts);
+                self::assertStringContainsString('<strong>' . $expected . '</strong>', $html);
+                if ($received === 20) {
+                    self::assertStringContainsString('5.000001 BEP20/USDT is still missing, but a transfer below 10.000001 BEP20/USDT is not added to your order. Contact the shop, or send at least:', $html);
+                }
+            }
         }
     }
 

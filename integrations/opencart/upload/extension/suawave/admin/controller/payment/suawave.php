@@ -96,7 +96,7 @@ class Suawave extends \Opencart\System\Engine\Controller
             $json['error'] = $this->language->get('error_external_origin');
         }
 
-        $publicKey = trim((string) ($post['payment_suawave_public_key'] ?? ''));
+        $publicKey = \Suawave\PublicKey::normalize((string) ($post['payment_suawave_public_key'] ?? ''));
         if (!$json && $publicKey === '') {
             try {
                 $publicKey = (new GatewayClient($baseUrl, $this->httpTransport()))->publicKey();
@@ -113,7 +113,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         }
 
         $testMode = TestMode::enabled($post['payment_suawave_test_mode'] ?? '0');
-        $testPublicKey = trim((string) ($post['payment_suawave_test_public_key'] ?? ''));
+        $testPublicKey = \Suawave\PublicKey::normalize((string) ($post['payment_suawave_test_public_key'] ?? ''));
         if (!$json && $testMode && $testPublicKey === '') {
             try {
                 $testPublicKey = (new GatewayClient(TestMode::BASE_URL, $this->httpTransport()))->publicKey();

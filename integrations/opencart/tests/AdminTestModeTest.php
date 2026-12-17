@@ -68,6 +68,18 @@ final class AdminTestModeTest extends TestCase
         $this->testKey = TestKeyPair::generate()->publicPem;
     }
 
+    public function testSavingNormalizesBothOpenCart4023CleanedJsonKeys(): void
+    {
+        $this->transport();
+        $json = $this->save([
+            'payment_suawave_public_key' => trim(htmlspecialchars('"' . str_replace("\n", '\\n', $this->liveKey) . '"', ENT_COMPAT, 'UTF-8')),
+            'payment_suawave_test_public_key' => trim(htmlspecialchars('"' . str_replace("\n", '\\r\\n', $this->testKey) . '"', ENT_COMPAT, 'UTF-8')),
+        ]);
+        $this->assertArrayHasKey('success', $json);
+        $this->assertSame(trim($this->liveKey), $this->settings->saved[0]['payment_suawave_public_key']);
+        $this->assertSame(trim($this->testKey), $this->settings->saved[0]['payment_suawave_test_public_key']);
+    }
+
     public function testSavingWithTestModeOnFetchesTheTestKeyFromTheTestEnvironment(): void
     {
         $transport = $this->transport();

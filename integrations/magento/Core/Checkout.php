@@ -25,6 +25,7 @@ class Checkout
             'address_in' => $created['address_in'],
             'ticker' => $ticker,
             'expected' => $expected,
+            'minimum' => $created['minimum_transaction_coin'],
             'expires_at' => $created['expires_at'] === null ? '' : (string) $created['expires_at'],
         ];
     }

@@ -48,6 +48,13 @@ class Decimal
         return self::compare($amount, $threshold) >= 0;
     }
 
+    public static function subtract(string $left, string $right): string
+    {
+        self::assertValid($left);
+        self::assertValid($right);
+        return bcsub($left, $right, max(self::fractionDigits($left), self::fractionDigits($right)));
+    }
+
     public static function isPositive(string $value): bool
     {
         return self::compare($value, '0') > 0;

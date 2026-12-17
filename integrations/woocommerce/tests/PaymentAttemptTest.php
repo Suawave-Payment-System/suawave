@@ -107,15 +107,37 @@ final class PaymentAttemptTest extends TestCase
         $text = $this->payments()->text($order, self::DEADLINE - 60, new \DateTimeZone('UTC'));
 
         foreach ([$html, $email] as $rendered) {
-            $this->assertStringContainsString('<strong>12.011184 USDT</strong>', $rendered);
+            $this->assertStringContainsString('<strong>10.511184 USDT</strong>', $rendered);
             $this->assertStringContainsString('Minimum deposit: 10.000001 USDT', $rendered);
             $this->assertStringContainsString('Received so far: 1.50 USDT', $rendered);
             $this->assertStringNotContainsString('12.011183', $rendered);
         }
-        $this->assertStringContainsString('Send exactly: 12.011184 USDT', $text);
+        $this->assertStringContainsString('Still to pay: 10.511184 USDT', $text);
         $this->assertStringContainsString('Minimum deposit: 10.000001 USDT', $text);
-        $this->assertSame(['12.011184'], $this->qrAmounts);
+        $this->assertSame(['10.511184', '10.511184'], $this->qrAmounts);
         $this->assertSame('12.011183118544993788', FakeWoo::order(self::ORDER)->meta['_suawave_amount']);
+    }
+
+    public function testPartialPaymentDiscardsTheOldQrAmountAndCoveredAmountDoesNotRequestQr(): void
+    {
+        $order = FakeWoo::order(self::ORDER);
+        $order->update_meta_data('_suawave_amount', '12.00');
+        $order->update_meta_data('_suawave_received', '10.00');
+        $order->save();
+        $html = $this->payments()->html($order, true, self::DEADLINE - 60, new \DateTimeZone('UTC'));
+        $this->assertStringContainsString('<strong>10.00 USDT</strong>', $html);
+        $this->assertStringNotContainsString('base64,OLD', $html);
+        $this->assertSame(['10.00'], $this->qrAmounts);
+        $order->update_meta_data('_suawave_received', '12.00');
+        $order->save();
+        $html = $this->payments()->html($order, true, self::DEADLINE - 60, new \DateTimeZone('UTC'));
+        $this->assertStringContainsString('Do not send more funds.', $html);
+        $this->assertStringNotContainsString('<img', $html);
+        foreach ([$html, $this->payments()->text($order, self::DEADLINE - 60, new \DateTimeZone('UTC'))] as $rendered) {
+            $this->assertStringNotContainsString((string) $order->get_meta('_suawave_address'), $rendered);
+            $this->assertStringContainsString('Received so far: 12.00 USDT', $rendered);
+        }
+        $this->assertSame(['10.00'], $this->qrAmounts);
     }
 
     public function testPayingTheShownAmountPaysTheOrder(): void

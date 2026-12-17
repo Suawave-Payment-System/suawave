@@ -26,6 +26,11 @@ namespace {
         {
             public $id = '';
             public $supports = [];
+
+            public function get_option($key)
+            {
+                return $GLOBALS['suawave_test_options']['woocommerce_suawave_settings'][$key] ?? '';
+            }
         }
     }
 

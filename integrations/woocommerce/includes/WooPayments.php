@@ -109,11 +109,11 @@ final class WooPayments
     {
         $fresh = $this->store->find((string) $order->get_id()) ?? $order;
         $cached = (string) $fresh->get_meta('_suawave_qr');
-        if ($cached !== '') {
+        if ($cached !== '' && !Money::isPositive((string) ($meta['received'] ?? ''))) {
             return $cached;
         }
         $image = ($this->qrSource)($meta['ticker'], $meta['address'], InstructionsView::shownAmount($meta));
-        if ($image !== null) {
+        if ($image !== null && !Money::isPositive((string) ($meta['received'] ?? ''))) {
             $fresh->update_meta_data('_suawave_qr', $image);
             $fresh->save();
         }

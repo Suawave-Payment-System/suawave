@@ -10,6 +10,10 @@ A WooCommerce payment gateway (also usable from plain WordPress) that takes stab
 
 ## Install
 
+1. In WordPress admin, go to Plugins > Add New, search "Suawave", install Suawave Payments and activate it. Then open WooCommerce > Settings > Payments > Suawave payment.
+
+Alternatively, install the repository zip:
+
 1. Run `make integrations-package` in the repository root and take `dist/integrations/suawave-payment.zip`; it contains `suawave-payments/suawave-payment.php`, `readme.txt`, `includes/` and `assets/blocks.js` only. The plugin has no runtime dependencies. The wordpress.org images are in `.wordpress-org/`.
 2. WordPress admin, Plugins, Add New, Upload Plugin. Activate it.
 3. WooCommerce, Settings, Payments, Suawave payment.
@@ -21,9 +25,9 @@ A WooCommerce payment gateway (also usable from plain WordPress) that takes stab
 | Gateway API base URL | For example `https://api.suawave.com`, no trailing slash. Used only while test mode is off. |
 | Asset and chain | Lowercase ticker with a slash: `trc20/usdt` or `bep20/usdt`. Use only tickers enabled by your gateway. |
 | Payout address | Your own wallet address on that chain. Every deposit is forwarded there. |
-| Callback public key | The PEM public key of the gateway. Get it once with `curl https://api.suawave.com/pubkey/` and paste the `pubkey` value (turn `\n` into real line breaks). RSA, at least 2048 bits. The gateway signs every callback with the matching private key. |
+| Callback public key | The PEM public key of the gateway. Get it once with `curl https://api.suawave.com/pubkey/` and paste the `pubkey` value (real line breaks and literal `\n` are accepted). RSA, at least 2048 bits. The gateway signs every callback with the matching private key. |
 | Test mode | Off by default. When on, the plugin talks to `https://testapi.suawave.com` (fixed, the base URL above is ignored), verifies callbacks with the test callback public key and refuses live callbacks. See [Test mode](#test-mode). |
-| Test callback public key | Copy the `pubkey` field of `https://testapi.suawave.com/pubkey/` (turn `\n` into real line breaks). The test environment signs with its own key, different from production. Used only in test mode. |
+| Test callback public key | Copy the `pubkey` field of `https://testapi.suawave.com/pubkey/` (real line breaks and literal `\n` are accepted). The test environment signs with its own key, different from production. Used only in test mode. |
 | Public site origin | Scheme and host (and port) the gateway uses to reach your shop, for example `https://shop.example`. Leave empty to use the WordPress home URL. Behind a proxy or CDN set it explicitly, because callbacks are verified against exactly this origin. |
 | Price | `Order total equals the asset amount` treats one unit of your store currency as one token (use for a USD store with a USD stablecoin). `Convert the order total with the gateway rate` calls the gateway's convert endpoint and uses the returned amount. |
 
@@ -43,7 +47,7 @@ Turn test mode off and check the live callback public key before taking real pay
 ## What happens
 
 1. The customer places the order. The plugin calls `GET {base}/{ticker}/create/` with your payout address and a callback URL of the form `https://shop.example/?suawave_callback=1&src=woo&order=<id>&nonce=<random>` and `pending=1`. It checks the order amount against the minimum deposit the gateway returns and refuses a smaller order.
-2. The order goes on hold. The thank-you page, the order detail page in the customer account and the order email (HTML and plain text) show the amount, the address, the network, the minimum deposit, the payment deadline and a QR code.
+2. The order goes on hold. The thank-you page, the order detail page in the customer account and the order email (HTML and plain text) show the amount, the address, the network, the minimum deposit and the payment deadline. The thank-you and order detail pages also show a QR code.
 3. The gateway calls the callback URL for each deposit. The plugin verifies `x-ca-signature` first, then handles the event:
    - Pending callback (`pending=1`): adds a note only. The order is never marked paid from it.
    - Confirmed callback (`pending=0`): adds `value_coin` to the amount received so far. When the total reaches the order amount the order is paid with WooCommerce `payment_complete`. A smaller payment leaves the order on hold with a note, and a later deposit (it has its own `uuid`) tops it up.

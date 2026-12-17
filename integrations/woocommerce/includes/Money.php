@@ -31,6 +31,13 @@ final class Money
         return bcadd($left, $right, self::scale($left, $right));
     }
 
+    public static function subtract(string $left, string $right): string
+    {
+        self::requireDecimal($left);
+        self::requireDecimal($right);
+        return bcsub($left, $right, self::scale($left, $right));
+    }
+
     public static function isPositive(string $value): bool
     {
         return self::isDecimal($value) && self::compare($value, '0') > 0;

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Suawave Payments - Adobe Commerce Marketplace long description</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;max-width:760px;margin:40px auto;line-height:1.55;color:#222}
+</style>
+</head>
+<body>
+
+<p><a href="https://suawave.com"><strong>Suawave</strong></a> is a stablecoin payment gateway for online stores. It accepts USDT and USDC on TRON, BNB Smart Chain and Ethereum, and native TRX on TRON. For every payment the Suawave API creates a one-time deposit address. Suawave watches the blockchain, waits until the deposit is confirmed, forwards it to the merchant's own wallet address after its fee, and sends the store a callback signed with RSA-SHA256. The API is public: there is no sign-up, no API key and no shared secret. Customers pay from any wallet or exchange that can send the selected token, and merchants receive settled stablecoins in a wallet they control. Full API documentation is at <a href="https://suawave.com/docs">suawave.com/docs</a>.</p>
+
+<p>Suawave Payments connects Magento Open Source and Adobe Commerce to the Suawave API and adds a "Pay with Suawave" payment method to checkout. The customer picks it at the payment step and places the order as usual. The order success page then shows the exact amount to send, the token and network, the deposit address, a QR code for mobile wallets, the minimum deposit and the time by which to pay. The customer sends the payment from their own wallet. When Suawave reports a confirmed deposit, the module verifies the callback signature, checks that the deposit matches the order, creates the invoice and moves the order to Processing, with no manual step. A deposit smaller than the total keeps the order on hold with a note, and a later deposit to the same address is added to the running total. Typical uses: stores that sell to customers who already hold USDT or USDC, stores with international buyers who have no local card or bank option, and merchants who want to receive payments without chargebacks into a wallet they hold. In the admin, the merchant sets the payout wallet address, the token and network (for example trc20/usdt), the gateway URL and the callback public key under Stores &gt; Configuration &gt; Sales &gt; Payment Methods.</p>
+
+<h2>Account &amp; Pricing</h2>
+<ul>
+<li>No separate account is required. The Suawave API is public and needs no registration, no API key and no shared secret.</li>
+<li>Nothing is created during installation and nothing has to be created separately. The merchant only enters their own wallet address, which receives the payments, and the Suawave public key in the module settings.</li>
+<li>The extension is free. The Suawave service charges a fee per payment, deducted from each deposit before it is forwarded: a service fee from 0.13% to 0.50% depending on the volume received in the previous 30 days, plus a flat network fee per asset. There are no setup fees and no monthly fees.</li>
+<li>Pricing: <a href="https://suawave.com/#pricing">suawave.com/#pricing</a>. Fee details: <a href="https://suawave.com/docs/fees.html">suawave.com/docs/fees.html</a>.</li>
+<li>Questions about the service: <a href="mailto:support@suawave.com">support@suawave.com</a>.</li>
+</ul>
+
+<h2>Features</h2>
+<ul>
+<li>Adds a "Pay with Suawave" payment method to the Magento checkout.</li>
+<li>Shows the deposit address, the amount, the network, the minimum deposit, the payment deadline and a QR code on the order success page.</li>
+<li>Supports USDT and USDC on TRON, BNB Smart Chain and Ethereum, and native TRX, selected in the settings.</li>
+<li>Invoices the order and moves it to Processing automatically after a confirmed payment.</li>
+<li>Verifies every callback with the Suawave public key (RSA-SHA256) before reading it.</li>
+<li>Ignores repeated deliveries of the same callback, so an order is never paid twice.</li>
+<li>Keeps the order on hold after a partial payment and adds a later deposit to the running total.</li>
+<li>Calculates amounts as exact decimal strings, never as floating point numbers.</li>
+<li>Payments go straight to the merchant's own wallet address.</li>
+<li>Has no bundled third-party code and no runtime dependencies.</li>
+<li>Compatible with Magento Open Source and Adobe Commerce 2.4.7 and 2.4.8, PHP 8.3 or newer.</li>
+</ul>
+
+<h2>Security</h2>
+<ul>
+<li>Method: API. The module calls the Suawave API from the Magento server to create a deposit address. There is no redirect: the customer stays on the store and sees the payment details on the order success page.</li>
+<li>Payment data entry: the customer does not enter any payment data on the merchant site or on a Suawave page. The customer sends the stablecoin transfer from their own wallet app, outside the store. No card number, bank account, wallet private key or seed phrase is ever asked for.</li>
+<li>PCI compliance: the extension does not accept, process, transmit or store payment card data. No cardholder data is in scope, so the extension does not add to the merchant's PCI DSS scope. Merchants who also accept cards keep the SAQ level of their card payment method; for a store whose only payment method is Suawave, no cardholder data environment exists (the closest SAQ level is SAQ A).</li>
+<li>Customer data entered into the Magento server: none beyond the normal Magento checkout (name, address, email). The module adds no input fields to checkout.</li>
+<li>Customer data stored on the Magento server: none. The module stores only payment references on the order: the deposit address, the token and network, the expected amount, a random order nonce, and the IDs and transaction hashes of processed callbacks. No customer personal data is sent to Suawave; the API request contains only the merchant's payout address, the callback URL and the amount.</li>
+<li>Callbacks: an order is paid only after a callback whose RSA-SHA256 signature verifies against the Suawave public key configured by the merchant, whose deposit matches the order's address, token and nonce, and which reports a confirmed transfer. Unconfirmed (pending) callbacks never pay an order, and each callback event is processed only once.</li>
+<li>Transport: all API requests and callbacks use HTTPS.</li>
+</ul>
+
+<h2>Support</h2>
+<p>Documentation: <a href="https://suawave.com/docs">suawave.com/docs</a>. Email: <a href="mailto:support@suawave.com">support@suawave.com</a>.</p>
+
+</body>
+</html>

@@ -204,7 +204,7 @@ final class ExpiryFlowTest extends TestCase
             $this->assertArrayNotHasKey('qr_text', $closed);
             $this->assertStringNotContainsString('TA', (string) json_encode($closed));
         }
-        $this->assertSame(['status' => 'waiting', 'window_closed' => false], $page->statusPayload($record, $this->now));
+        $this->assertSame($open, $page->statusPayload($record, $this->now));
         $this->assertSame(['status' => 'unknown', 'window_closed' => false], $page->statusPayload(null, $this->now));
     }
 
@@ -221,7 +221,7 @@ final class ExpiryFlowTest extends TestCase
         $this->assertStringContainsString("document.getElementById('suawave-address').textContent = '';", $template);
         $this->assertStringContainsString("document.getElementById('suawave-qr').innerHTML = '';", $template);
         $this->assertSame(1, substr_count($template, 'renderQr(data.qr_text)'));
-        $this->assertStringContainsString("if (data.address) {\n          document.getElementById('suawave-amount')", $template);
+        $this->assertStringContainsString("if (data.address && !data.window_closed) {\n      document.getElementById('suawave-amount')", $template);
     }
 
     public function testOneExpiryNotePerAttemptUnderTheOrderLockAndNoneOncePaid(): void

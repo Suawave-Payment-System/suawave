@@ -30,17 +30,28 @@ endif; ?>
 endif; ?>
 <div class="suawave-instructions">
     <h2><?= $escaper->escapeHtml(__('Complete your crypto payment')) ?></h2>
+    <?php if ($details['covered']): ?>
+    <p><?= $escaper->escapeHtml(__('The order amount has been received. Do not send more funds. The payment status is awaiting confirmation; contact the shop if needed.')) ?></p>
+    <?php elseif ($details['unknown_minimum']): ?>
+    <p><?= $escaper->escapeHtml(__('A partial payment has been received. Contact the shop before sending more funds: the minimum per transfer is unavailable, and a smaller transfer is held and does not complete the order.')) ?></p>
+    <?php else: ?>
+    <?php if ($details['below_minimum']): ?>
+    <p><?= $escaper->escapeHtml(__('%1 is still missing, but a transfer below %2 is not added to your order. Contact the shop, or send at least:', $details['remaining'] . ' ' . strtoupper($details['ticker']), $details['amount'] . ' ' . strtoupper($details['ticker']))) ?></p>
+    <?php endif; ?>
     <p>
-        <?= $escaper->escapeHtml(__('Send exactly')) ?>
+        <?= $escaper->escapeHtml($details['below_minimum'] ? '' : ($details['partial'] ? __('Still to pay') : __('Send exactly'))) ?>
         <strong><?= $escaper->escapeHtml($details['amount']) ?> <?= $escaper->escapeHtml(strtoupper($details['ticker'])) ?></strong>
         <?= $escaper->escapeHtml(__('to this address:')) ?>
     </p>
+    <?php endif; ?>
+    <?php if (!$details['covered']): ?>
     <p><code><?= $escaper->escapeHtml($details['address']) ?></code></p>
     <?php if ($details['deadline'] !== ''): ?>
         <p><?= $escaper->escapeHtml(__('Pay before')) ?>: <strong><?= $escaper->escapeHtml($details['deadline']) ?></strong></p>
     <?php endif; ?>
     <?php if ($details['qr'] !== null): ?>
         <p><img src="<?= $escaper->escapeHtmlAttr($details['qr']) ?>" width="256" height="256" alt="<?= $escaper->escapeHtmlAttr(__('Payment QR code')) ?>"/></p>
+    <?php endif; ?>
     <?php endif; ?>
     <p><?= $escaper->escapeHtml(__('Your order is marked as paid automatically once the network confirms the transfer.')) ?></p>
 </div>

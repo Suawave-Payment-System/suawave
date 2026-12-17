@@ -110,6 +110,32 @@ final class TestModeTest extends TestCase
         self::assertSame([], $cache->saved);
     }
 
+    public function testEscapedJsonTestKeyIsNormalizedWhenRead(): void
+    {
+        $pair = KeyPair::generate(2048);
+        $provider = new CachedPublicKeyProvider($this->config([
+            'test_mode' => '1',
+            'test_callback_public_key' => '"' . str_replace("\n", '\\n', $pair->publicPem) . '"',
+        ]), new MemoryCache());
+        self::assertSame(trim($pair->publicPem), $provider->current());
+    }
+
+    public function testMagento247PostedGroupsPreserveEscapedKeyThroughConfig(): void
+    {
+        $pair = KeyPair::generate(2048);
+        foreach ([$pair->publicPem, str_replace("\n", '\\n', $pair->publicPem), '"' . str_replace("\n", '\\n', $pair->publicPem) . '"'] as $pasted) {
+            $groups = ['suawave' => ['fields' => ['test_callback_public_key' => ['value' => $pasted]]]];
+            parse_str(http_build_query(['groups' => $groups]), $post);
+            $saved = $post['groups']['suawave']['fields']['test_callback_public_key']['value'];
+            self::assertSame($pasted, $saved);
+            $provider = new CachedPublicKeyProvider($this->config([
+                'test_mode' => '1', 'test_callback_public_key' => $saved,
+            ]), new MemoryCache());
+            self::assertSame(trim($pair->publicPem), $provider->current());
+            self::assertSame(trim($pair->publicPem), $provider->refresh());
+        }
+    }
+
     public function testMissingTestKeyAnswersAsAnUnavailableKey(): void
     {
         $provider = new CachedPublicKeyProvider($this->config(['test_mode' => '1']), new MemoryCache());

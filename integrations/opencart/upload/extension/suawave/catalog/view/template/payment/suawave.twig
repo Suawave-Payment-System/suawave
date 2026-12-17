@@ -5,7 +5,7 @@
   <div id="suawave-alert" class="alert alert-danger d-none"></div>
   <div id="suawave-details" class="d-none mt-3">
     <div id="suawave-destination">
-      <p>{{ text_instruction }}</p>
+      <p id="suawave-instruction">{{ text_instruction }}</p>
       <dl class="row">
         <dt class="col-sm-3">{{ text_amount }}</dt>
         <dd class="col-sm-9"><span id="suawave-amount"></span></dd>
@@ -79,6 +79,21 @@
       closeWindow(data.closed_text);
       return false;
     }
+    if (data.instruction) {
+      document.getElementById('suawave-instruction').textContent = data.instruction;
+    }
+    if (data.address && !data.window_closed) {
+      document.getElementById('suawave-amount').textContent = data.amount;
+      document.getElementById('suawave-asset').textContent = data.asset;
+      document.getElementById('suawave-address').textContent = data.address;
+      document.getElementById('suawave-deadline').textContent = data.deadline;
+      renderQr(data.qr_text);
+    }
+    if (data.covered) {
+      hideDestination();
+      state.textContent = data.instruction;
+      return true;
+    }
     if (data.window_closed) {
       hideDestination();
     }
@@ -108,12 +123,7 @@
         if (!apply(data)) {
           return;
         }
-        if (data.address) {
-          document.getElementById('suawave-amount').textContent = data.amount;
-          document.getElementById('suawave-asset').textContent = data.asset;
-          document.getElementById('suawave-address').textContent = data.address;
-          document.getElementById('suawave-deadline').textContent = data.deadline;
-          renderQr(data.qr_text);
+        if (data.address && !data.window_closed) {
           destination.classList.remove('d-none');
         } else {
           hideDestination();

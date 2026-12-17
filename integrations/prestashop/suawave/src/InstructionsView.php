@@ -24,7 +24,22 @@ final class InstructionsView
         $closed = !$paid && !$record->isOpen($now);
         $shown = !$paid && !$closed;
         $amount = Decimal::display($record->amount, Decimal::displayPlaces($record->ticker));
+        $partial = Decimal::isPositive($record->received);
+        $covered = $partial && Decimal::compare($record->received, $record->amount) >= 0;
+        $belowMinimum = false;
+        if ($partial && !$covered) {
+            $remaining = Decimal::subtract($record->amount, $record->received);
+            $belowMinimum = Decimal::compare($remaining, $record->minimum) < 0;
+            $amount = Decimal::display($belowMinimum ? $record->minimum : $remaining, Decimal::displayPlaces($record->ticker));
+        }
         return [
+            'suawave_remaining' => $partial && !$covered ? Decimal::display(
+                Decimal::subtract($record->amount, $record->received), Decimal::displayPlaces($record->ticker)
+            ) . ' ' . strtoupper($record->ticker) : '',
+            'suawave_minimum_label' => $amount . ' ' . strtoupper($record->ticker),
+            'suawave_partial' => $partial,
+            'suawave_covered' => $covered,
+            'suawave_below_minimum' => $belowMinimum,
             'suawave_amount' => $amount,
             'suawave_received' => Decimal::plain($record->received),
             'suawave_ticker' => strtoupper($record->ticker),
@@ -36,7 +51,7 @@ final class InstructionsView
             'suawave_deadline' => $deadline,
             'suawave_order_id' => (string) $orderId,
             'suawave_order_reference' => $orderReference,
-            'suawave_qr' => $shown ? (string) $qr($record, $amount) : '',
+            'suawave_qr' => $shown && !$covered ? (string) $qr($record, $amount) : '',
             'suawave_retry_url' => $closed ? $retryUrl : '',
             'suawave_retry_key' => $closed ? $retryKey : '',
         ];

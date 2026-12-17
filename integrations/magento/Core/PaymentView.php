@@ -31,14 +31,31 @@ class PaymentView
             return ['state' => $state, 'order_id' => $orderId, 'deadline' => $formatted];
         }
         $amount = Decimal::display($payment->expectedAmount, Decimal::displayPlaces($payment->ticker));
+        $partial = Decimal::isPositive($payment->receivedAmount);
+        $covered = $partial && Decimal::compare($payment->receivedAmount, $payment->expectedAmount) >= 0;
+        $unknownMinimum = $partial && !$covered && $payment->minimum === null;
+        $belowMinimum = false;
+        if ($partial && !$covered && !$unknownMinimum) {
+            $remaining = Decimal::subtract($payment->expectedAmount, $payment->receivedAmount);
+            $belowMinimum = Decimal::compare($remaining, $payment->minimum) < 0;
+            $amount = Decimal::display($belowMinimum ? $payment->minimum : $remaining, Decimal::displayPlaces($payment->ticker));
+        }
         return [
+            'remaining' => $partial && !$covered ? Decimal::display(
+                Decimal::subtract($payment->expectedAmount, $payment->receivedAmount),
+                Decimal::displayPlaces($payment->ticker)
+            ) : '',
+            'partial' => $partial,
+            'covered' => $covered,
+            'unknown_minimum' => $unknownMinimum,
+            'below_minimum' => $belowMinimum,
             'state' => $state,
             'order_id' => $orderId,
             'deadline' => $formatted,
             'address' => $payment->depositAddress,
             'amount' => $amount,
             'ticker' => $payment->ticker,
-            'qr' => $qr($payment->ticker, $payment->depositAddress, $amount),
+            'qr' => $covered || $unknownMinimum ? null : $qr($payment->ticker, $payment->depositAddress, $amount),
         ];
     }
 

@@ -2,9 +2,9 @@
 Contributors: suawave
 Tags: crypto, stablecoin, payments, woocommerce, usdt
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.3
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ The payout address is your own wallet. Every deposit is forwarded there.
 
 Features:
 
-* Shows the deposit address, the amount, the network, the minimum deposit and a QR code on the thank-you page and in the order email.
+* Shows the deposit address, the amount, the network and the minimum deposit on the thank-you page and in the order email, and a QR code on the thank-you page.
 * Verifies every callback with the API public key (RSA-SHA256) before reading it.
 * Ignores repeated deliveries of the same callback.
 * Keeps the order on hold after a partial payment and adds a later deposit to the running total.
@@ -43,7 +43,7 @@ Which servers the plugin contacts:
 What data is sent and when:
 
 * When an order is placed: the payout address you configured, the asset and chain (for example `trc20/usdt`) and a callback URL of your site that contains the order number and a random nonce. The service answers with the deposit address and the minimum deposit.
-* When the payment instructions are shown (thank-you page, order e-mail): the deposit address and the amount, to draw the QR code.
+* When the thank-you page shows the payment instructions: the deposit address and the amount, to draw the QR code.
 * When an order is placed with the "convert" price mode: the order total and the store currency, to get the asset amount.
 * No customer name, e-mail address, phone number or postal address is ever sent. Like any HTTP request, each call reveals your server's IP address to the service.
 * The service sends deposit status callbacks to your site's callback URL. The plugin accepts a callback only when its RSA signature verifies with the public key you configured.
@@ -70,7 +70,7 @@ No. The plugin uses the public Suawave API, which needs no registration and no k
 
 = Where do I get the callback public key? =
 
-Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings, turning `\n` into real line breaks.
+Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings as shown. The `\n` sequences and the surrounding quotes are accepted.
 
 = How do I test without real money? =
 
@@ -90,10 +90,17 @@ The callback is a signed server-to-server request from the API, not a form of a 
 
 == Changelog ==
 
+= 1.0.1 =
+* After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it.
+* The callback public key can be pasted as shown by the API.
+
 = 1.0.0 =
 * First release.
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+After a partial payment the instructions show what is still to pay, or the minimum deposit when the rest is below it. The callback public key can be pasted as shown by the API.
 
 = 1.0.0 =
 First release.

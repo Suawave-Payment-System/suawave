@@ -39,9 +39,9 @@ final class WooGateway extends \WC_Payment_Gateway
             'api_base_url' => ['title' => 'Gateway API base URL', 'type' => 'text', 'description' => 'For example https://api.suawave.com, without a trailing slash.', 'default' => 'https://api.suawave.com'],
             'ticker' => ['title' => 'Asset and chain', 'type' => 'text', 'description' => 'Lowercase ticker with slash: trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.', 'default' => 'trc20/usdt'],
             'payout_address' => ['title' => 'Payout address', 'type' => 'text', 'description' => 'Your wallet address on that chain. Deposits are forwarded here.', 'default' => ''],
-            'callback_public_key' => ['title' => 'Callback public key', 'type' => 'textarea', 'description' => 'PEM from GET {base URL}/pubkey/ (the pubkey field). RSA, at least 2048 bits.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
+            'callback_public_key' => ['title' => 'Callback public key', 'type' => 'textarea', 'description' => 'PEM from GET {base URL}/pubkey/ (the pubkey field). RSA, at least 2048 bits. Paste real line breaks or literal \\n; surrounding JSON double quotes are accepted.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
             'test_mode' => ['title' => 'Test mode', 'type' => 'checkbox', 'label' => 'Use the Suawave test environment (mock chains, no real money)', 'description' => 'When on, the plugin talks to ' . Settings::TEST_BASE_URL . ' instead of the base URL above, verifies callbacks with the test callback public key and refuses live callbacks. When off, test callbacks are refused.', 'default' => 'no'],
-            'test_callback_public_key' => ['title' => 'Test callback public key', 'type' => 'textarea', 'description' => 'Copy the pubkey field of ' . Settings::TEST_BASE_URL . '/pubkey/. Used only in test mode. RSA, at least 2048 bits.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
+            'test_callback_public_key' => ['title' => 'Test callback public key', 'type' => 'textarea', 'description' => 'Copy the pubkey field of ' . Settings::TEST_BASE_URL . '/pubkey/. Used only in test mode. RSA, at least 2048 bits. Paste real line breaks or literal \\n; surrounding JSON double quotes are accepted.', 'default' => '', 'css' => 'min-width:420px;height:160px;font-family:monospace;'],
             'external_origin' => ['title' => 'Public site origin', 'type' => 'text', 'description' => 'Scheme and host (and port) the gateway uses to reach this site, for example https://shop.example. Leave empty to use the WordPress home URL. Callbacks signed over a different origin are rejected.', 'default' => ''],
             'price_mode' => ['title' => 'Price', 'type' => 'select', 'options' => ['same' => 'Order total equals the asset amount (store currency is pegged 1:1)', 'convert' => 'Convert the order total with the gateway rate'], 'default' => 'same'],
         ];
@@ -49,7 +49,7 @@ final class WooGateway extends \WC_Payment_Gateway
 
     public function validate_callback_public_key_field($key, $value): string
     {
-        $pem = trim((string) $value);
+        $pem = PublicKey::normalize((string) wp_unslash($value));
         if ($pem !== '' && !CallbackVerifier::isUsableKey($pem)) {
             \WC_Admin_Settings::add_error('The callback public key is not a valid RSA public key of at least 2048 bits.');
             return (string) $this->get_option('callback_public_key');
@@ -59,7 +59,7 @@ final class WooGateway extends \WC_Payment_Gateway
 
     public function validate_test_callback_public_key_field($key, $value): string
     {
-        $pem = trim((string) $value);
+        $pem = PublicKey::normalize((string) wp_unslash($value));
         if ($pem !== '' && !CallbackVerifier::isUsableKey($pem)) {
             \WC_Admin_Settings::add_error('The test callback public key is not a valid RSA public key of at least 2048 bits.');
             return (string) $this->get_option('test_callback_public_key');

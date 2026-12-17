@@ -19,3 +19,7 @@ $_['error_order'] = 'Your order could not be found.';
 $_['error_method'] = 'Suawave payment is not the selected payment method.';
 $_['error_currency'] = 'This order currency cannot be paid with crypto.';
 $_['error_gateway'] = 'The payment address could not be created. Please try again later.';
+
+$_['text_remaining'] = 'Still to pay: send the amount below.';
+$_['text_below_minimum'] = '%1$s is still missing, but a transfer below %2$s is not added to your order. Contact the shop, or send at least:';
+$_['text_covered'] = 'The order amount has been received. Do not send more funds. The payment status is awaiting confirmation; contact the shop if needed.';

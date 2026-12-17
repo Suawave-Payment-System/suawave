@@ -40,7 +40,7 @@ final class WooBlocks extends AbstractPaymentMethodType
             self::HANDLE,
             plugins_url('assets/blocks.js', $this->pluginFile),
             ['wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-html-entities'],
-            is_file($path) ? (string) filemtime($path) : '1.0.0',
+            is_file($path) ? (string) filemtime($path) : '1.0.1',
             true
         );
         return [self::HANDLE];

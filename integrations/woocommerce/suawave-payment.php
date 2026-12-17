@@ -3,7 +3,7 @@
  * Plugin Name: Suawave Payments
  * Plugin URI: https://suawave.com/docs
  * Description: Accept stablecoin payments such as USDT in WooCommerce. An order is paid only after a signed callback verifies.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires at least: 6.0
  * Requires PHP: 8.3
  * Author: Suawave
@@ -12,7 +12,7 @@
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: suawave-payments
  * WC requires at least: 8.0
- * WC tested up to: 11.2
+ * WC tested up to: 11.3
  */
 
 declare(strict_types=1);

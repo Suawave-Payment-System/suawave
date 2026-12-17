@@ -27,7 +27,7 @@ class Suawave extends PaymentModule
     {
         $this->name = 'suawave';
         $this->tab = 'payments_gateways';
-        $this->version = '1.0.0';
+        $this->version = '1.0.1';
         $this->author = 'Suawave';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -189,8 +189,8 @@ class Suawave extends PaymentModule
             PrestashopRuntime::CURRENCY => strtoupper(trim((string) Tools::getValue(PrestashopRuntime::CURRENCY))),
         ];
         $testMode = (string) Tools::getValue(PrestashopRuntime::TEST_MODE) === '1';
-        $pastedKey = trim((string) Tools::getValue(PrestashopPublicKeyProvider::SETTING));
-        $pastedTestKey = trim((string) Tools::getValue(PrestashopPublicKeyProvider::TEST_SETTING));
+        $pastedKey = \Suawave\PublicKey::posted($_POST, PrestashopPublicKeyProvider::SETTING);
+        $pastedTestKey = \Suawave\PublicKey::posted($_POST, PrestashopPublicKeyProvider::TEST_SETTING);
         $problem = $this->settingsProblem($values);
         if ($problem !== null) {
             return $this->displayError($problem);
@@ -219,7 +219,7 @@ class Suawave extends PaymentModule
         if ($pasted === '' && $fetchFrom === null) {
             return '';
         }
-        $key = $pasted !== '' ? $pasted : (new GatewayClient($fetchFrom, new CurlTransport()))->publicKey();
+        $key = \Suawave\PublicKey::normalize($pasted !== '' ? $pasted : (new GatewayClient($fetchFrom, new CurlTransport()))->publicKey());
         new SignatureVerifier($key);
         return $key;
     }

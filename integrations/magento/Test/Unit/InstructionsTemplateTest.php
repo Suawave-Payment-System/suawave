@@ -145,6 +145,38 @@ final class InstructionsTemplateTest extends TestCase
         self::assertStringContainsString('name="order_id" value="1"', $html);
     }
 
+    public function testPartialPaymentsAndCoveredAmountUseSafeInstructionsAndMatchingQr(): void
+    {
+        $this->deadlineIn(3600);
+        $info = &$this->shop->order->payment->info;
+        $info[ExpectedPayment::EXPECTED] = '25.000000000000000001';
+        $info[ExpectedPayment::MINIMUM] = '10.000000000000000001';
+        foreach (['10' => '15.000001', '20' => '10.000001'] as $received => $shown) {
+            $info[ExpectedPayment::RECEIVED] = (string) $received;
+            $html = $this->renderInstructions();
+            if ($received !== 20) {
+                self::assertStringContainsString('Still to pay', $html);
+            }
+            self::assertStringContainsString($shown, $html);
+            parse_str((string) parse_url($this->qrGateway->urls[0], PHP_URL_QUERY), $query);
+            self::assertSame($shown, $query['value']);
+            if ($received === 20) {
+                self::assertStringContainsString('5.000001 TRC20/USDT is still missing, but a transfer below 10.000001 TRC20/USDT is not added to your order. Contact the shop, or send at least:', $html);
+            }
+        }
+        $info[ExpectedPayment::RECEIVED] = '26';
+        $html = $this->renderInstructions();
+        self::assertStringContainsString('Do not send more funds.', $html);
+        self::assertStringNotContainsString((string) $info[ExpectedPayment::ADDRESS], $html);
+        self::assertStringNotContainsString('<img', $html);
+        $info[ExpectedPayment::RECEIVED] = '10';
+        unset($info[ExpectedPayment::MINIMUM]);
+        $html = $this->renderInstructions();
+        self::assertStringContainsString('minimum per transfer is unavailable', $html);
+        self::assertStringNotContainsString('<img', $html);
+        self::assertStringNotContainsString('Send exactly', $html);
+    }
+
     private function deadlineIn(int $seconds): int
     {
         $deadline = time() + $seconds;

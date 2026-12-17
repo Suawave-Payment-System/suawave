@@ -36,9 +36,30 @@ final class PaymentPage
         if ($state['window_closed'] || ($state['status'] !== 'waiting' && $state['status'] !== 'detected')) {
             return $state;
         }
+        $partial = Decimal::isPositive($record->received);
+        $covered = $partial && Decimal::compare($record->received, $record->amount) >= 0;
+        if ($covered) {
+            return $state + ['covered' => true, 'instruction' => $this->text('text_covered')];
+        }
+        $amount = $record->amount;
+        $instruction = $this->text('text_instruction');
+        if ($partial) {
+            $amount = Decimal::subtract($amount, $record->received);
+            $belowMinimum = Decimal::compare($amount, $record->minimum) < 0;
+            if ($belowMinimum) {
+                $amount = $record->minimum;
+            }
+            $instruction = $belowMinimum ? sprintf(
+                $this->text('text_below_minimum'),
+                Decimal::display(Decimal::subtract($record->amount, $record->received), Decimal::displayPlaces($record->ticker)) . ' ' . strtoupper($record->ticker),
+                Decimal::display($record->minimum, Decimal::displayPlaces($record->ticker)) . ' ' . strtoupper($record->ticker)
+            ) : $this->text('text_remaining');
+        }
         return $state + [
+            'covered' => false,
+            'instruction' => $instruction,
             'deadline' => $this->deadline($record->expiresAt),
-            'amount' => Decimal::display($record->amount, Decimal::displayPlaces($record->ticker)),
+            'amount' => Decimal::display($amount, Decimal::displayPlaces($record->ticker)),
             'address' => $record->addressIn,
             'asset' => $record->ticker,
             'qr_text' => $record->addressIn,
@@ -47,7 +68,7 @@ final class PaymentPage
 
     public function statusPayload(?PaymentRecord $record, int $now): array
     {
-        return $record === null ? ['status' => 'unknown', 'window_closed' => false] : $this->state($record, $now);
+        return $record === null ? ['status' => 'unknown', 'window_closed' => false] : $this->confirmPayload($record, $now);
     }
 
     private function state(PaymentRecord $record, int $now): array

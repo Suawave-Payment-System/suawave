@@ -41,6 +41,12 @@ final class TemplateRenderer
                 }
                 continue;
             }
+            if (preg_match('/^\{l s=\'([^\']*)\' sprintf=\[\$(\w+), \$(\w+)\] d=\'Modules\.Suawave\.Shop\'\}$/D', $token, $m) === 1) {
+                if ($active) {
+                    $out .= htmlspecialchars(sprintf($m[1], self::value($vars, $m[2]), self::value($vars, $m[3])), ENT_QUOTES, 'UTF-8');
+                }
+                continue;
+            }
             if (preg_match('/^\{l s=\'([^\']*)\' d=\'Modules\.Suawave\.Shop\'\}$/D', $token, $m) === 1) {
                 if ($active) {
                     $out .= $m[1];

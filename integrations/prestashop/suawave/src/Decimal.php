@@ -29,6 +29,13 @@ final class Decimal
         return bcadd($left, $right, max(self::scaleOf($left), self::scaleOf($right)));
     }
 
+    public static function subtract(string $left, string $right): string
+    {
+        self::require($left);
+        self::require($right);
+        return bcsub($left, $right, max(self::scaleOf($left), self::scaleOf($right)));
+    }
+
     public static function isPositive(string $value): bool
     {
         return self::isValid($value) && self::compare($value, '0') > 0;

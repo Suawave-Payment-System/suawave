@@ -35,8 +35,12 @@ final class InstructionsView
                 $orderNumber
             )) . '</p></section>';
         }
+        $instruction = self::instruction($meta);
+        if ($amount === '') {
+            return $html . '<p>' . esc_html($instruction) . '</p><p>' . esc_html(__('Received so far:', 'suawave-payments')) . ' ' . esc_html(self::exact($received) . ' ' . $symbol) . '</p></section>';
+        }
         $html .= '<ul>';
-        $html .= '<li>' . esc_html(__('Send exactly:', 'suawave-payments')) . ' <strong>' . esc_html($amount . ' ' . $symbol) . '</strong></li>';
+        $html .= '<li>' . esc_html($instruction) . ' <strong>' . esc_html($amount . ' ' . $symbol) . '</strong></li>';
         $html .= '<li>' . esc_html(__('To address:', 'suawave-payments')) . ' <strong style="word-break:break-all">' . esc_html($address) . '</strong></li>';
         $html .= '<li>' . esc_html(__('Network:', 'suawave-payments')) . ' ' . esc_html($ticker) . '</li>';
         $html .= '<li>' . esc_html(__('Minimum deposit:', 'suawave-payments')) . ' ' . esc_html($minimum . ' ' . $symbol) . '</li>';
@@ -78,8 +82,11 @@ final class InstructionsView
                 PaymentWindow::format((int) $expiresAt, $zone),
                 $orderNumber
             );
+        } elseif ($amount === '') {
+            $lines[] = self::instruction($meta);
+            $lines[] = __('Received so far:', 'suawave-payments') . ' ' . self::exact((string) $meta['received']) . ' ' . $symbol;
         } else {
-            $lines[] = __('Send exactly:', 'suawave-payments') . ' ' . $amount . ' ' . $symbol;
+            $lines[] = self::instruction($meta) . ' ' . $amount . ' ' . $symbol;
             $lines[] = __('To address:', 'suawave-payments') . ' ' . $address;
             $lines[] = __('Network:', 'suawave-payments') . ' ' . $ticker;
             $lines[] = __('Minimum deposit:', 'suawave-payments') . ' ' . self::rounded((string) ($meta['minimum'] ?? ''), $ticker) . ' ' . $symbol;
@@ -96,7 +103,43 @@ final class InstructionsView
 
     public static function shownAmount(array $meta): string
     {
-        return self::rounded((string) ($meta['amount'] ?? ''), (string) ($meta['ticker'] ?? ''));
+        $amount = (string) ($meta['amount'] ?? '');
+        $received = (string) ($meta['received'] ?? '');
+        if (Money::isPositive($received) && Money::isDecimal($amount)) {
+            if (Money::compare($received, $amount) >= 0) {
+                return '';
+            }
+            $amount = Money::subtract($amount, $received);
+            $minimum = (string) ($meta['minimum'] ?? '');
+            if (Money::isPositive($minimum) && Money::compare($amount, $minimum) < 0) {
+                $amount = $minimum;
+            }
+        }
+        return self::rounded($amount, (string) ($meta['ticker'] ?? ''));
+    }
+
+    private static function instruction(array $meta): string
+    {
+        $received = (string) ($meta['received'] ?? '');
+        $amount = (string) ($meta['amount'] ?? '');
+        if (!Money::isPositive($received) || !Money::isDecimal($amount)) {
+            return __('Send exactly:', 'suawave-payments');
+        }
+        if (Money::compare($received, $amount) >= 0) {
+            return __('The order amount has been received. Do not send more funds. The payment status is awaiting confirmation; contact the shop if needed.', 'suawave-payments');
+        }
+        $minimum = (string) ($meta['minimum'] ?? '');
+        if (Money::isPositive($minimum) && Money::compare(Money::subtract($amount, $received), $minimum) < 0) {
+            $ticker = (string) ($meta['ticker'] ?? '');
+            $symbol = strtoupper(substr($ticker, (int) strpos($ticker, '/') + 1));
+            return sprintf(
+                /* translators: 1: Missing amount with currency, 2: Minimum deposit with currency. */
+                __('%1$s is still missing, but a transfer below %2$s is not added to your order. Contact the shop, or send at least:', 'suawave-payments'),
+                self::rounded(Money::subtract($amount, $received), $ticker) . ' ' . $symbol,
+                self::rounded($minimum, $ticker) . ' ' . $symbol
+            );
+        }
+        return __('Still to pay:', 'suawave-payments');
     }
 
     private static function rounded(string $value, string $ticker): string
