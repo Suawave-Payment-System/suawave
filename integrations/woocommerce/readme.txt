@@ -1,6 +1,6 @@
 === Suawave Payments ===
 Contributors: suawave
-Tags: crypto, stablecoin, payments, woocommerce, usdt
+Tags: crypto payment gateway, usdt, usdc, trc20, woocommerce
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.3
@@ -8,17 +8,32 @@ Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Accept stablecoin payments such as USDT in WooCommerce. An order is paid only after a signed callback verifies.
+Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.
 
 == Description ==
 
-Suawave Payments adds a stablecoin payment method to WooCommerce and a small invoice API for plain WordPress. At checkout the plugin asks the Suawave API for a deposit address and shows the exact amount, the address and a QR code.
+Suawave Payments is a crypto payment gateway plugin for WooCommerce. Your customer pays in USDT or USDC, and the payment is forwarded to your own wallet, minus fees. There is no registration, no account and no API key: you enter your wallet address, choose a token and network, and paste one public key.
 
 The order is marked paid only when the API sends a callback whose RSA signature verifies. A pending callback never pays an order.
 
-The payout address is your own wallet. Every deposit is forwarded there.
+= How a payment works =
 
-Features:
+1. The customer chooses the crypto payment method at checkout and places the order.
+2. The thank-you page shows the exact amount, the deposit address, the network and a QR code. The order email repeats the amount and the address.
+3. The customer sends the payment from any wallet or exchange that supports the network.
+4. Once the network confirms the deposit, Suawave forwards it to your wallet, minus fees, and sends your shop a signed callback. The plugin checks the signature and marks the order paid.
+
+= Supported tokens and networks =
+
+* USDT on TRON: `trc20/usdt`
+* USDT on BNB Smart Chain: `bep20/usdt`
+* USDC on BNB Smart Chain: `bep20/usdc`
+* USDT on Ethereum: `erc20/usdt`
+* USDC on Ethereum: `erc20/usdc`
+
+The shop offers one token and network at a time, and you can change it in the settings. Fees and minimum payments depend on the network: [see the fees](https://suawave.com/docs/fees.html).
+
+= Features =
 
 * Shows the deposit address, the amount, the network and the minimum deposit on the thank-you page and in the order email, and a QR code on the thank-you page.
 * Verifies every callback with the API public key (RSA-SHA256) before reading it.
@@ -55,7 +70,7 @@ Documentation: https://suawave.com/docs
 
 == Installation ==
 
-1. Upload the plugin through Plugins, Add New, Upload Plugin, or copy the `suawave-payments` folder to `/wp-content/plugins/`.
+1. In WordPress, open Plugins, Add New, search for "Suawave" and install Suawave Payments. You can also upload the zip there, or copy the `suawave-payments` folder to `/wp-content/plugins/`.
 2. Activate the plugin.
 3. Open WooCommerce, Settings, Payments, Suawave payment.
 4. Enter the gateway API base URL, the asset and chain (for example `trc20/usdt`), your payout address and the gateway public key.
@@ -67,6 +82,18 @@ Documentation: https://suawave.com/docs
 = Do I need an account or an API key? =
 
 No. The plugin uses the public Suawave API, which needs no registration and no key.
+
+= Which tokens and networks are supported? =
+
+USDT on TRON (TRC20), BNB Smart Chain (BEP20) and Ethereum (ERC20), and USDC on BNB Smart Chain and Ethereum. Enter the ticker in the "Asset and chain" setting, for example `trc20/usdt`.
+
+= What does it cost? =
+
+The plugin is free. Suawave takes a service fee and a network fee from each payment before it forwards the rest to your wallet. The current fees and the minimum payment for each network are at https://suawave.com/docs/fees.html.
+
+= How long does the customer have to pay? =
+
+24 hours from the moment the deposit address is created. The order page shows the deadline. A payment sent after it is held and does not mark the order paid.
 
 = Where do I get the callback public key? =
 
@@ -87,6 +114,13 @@ Yes. The functions `suawave_create_invoice()` and `suawave_invoice_is_paid()` cr
 = Why does the callback have no nonce? =
 
 The callback is a signed server-to-server request from the API, not a form of a logged-in user. The RSA signature in the `x-ca-signature` header authenticates it instead.
+
+== Screenshots ==
+
+1. The payment method at checkout.
+2. The amount, deposit address, network, deadline and QR code after the order is placed.
+3. The plugin settings: token and network, and your payout address.
+4. The plugin settings: callback public key and test mode.
 
 == Changelog ==
 

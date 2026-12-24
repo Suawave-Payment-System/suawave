@@ -25,6 +25,7 @@ type PublicOrder struct {
 	AddressOut             string `json:"address_out"`
 	CallbackURL            string `json:"callback_url"`
 	MinimumTransactionCoin string `json:"minimum_transaction_coin"`
+	ExpiresAt              string `json:"expires_at"`
 }
 
 type PublicInfo struct {
@@ -35,6 +36,7 @@ type PublicInfo struct {
 }
 
 type PublicDeliveryLog struct {
+	UUID           string     `json:"uuid"`
 	RequestURL     string     `json:"request_url"`
 	ResponseStatus int        `json:"response_status"`
 	Responses      string     `json:"responses"`
@@ -56,7 +58,23 @@ type PublicLogCallback struct {
 	Logs               []PublicDeliveryLog `json:"logs"`
 }
 
+type PublicHeldReason string
+
+const (
+	PublicHeldBelowMinimum PublicHeldReason = "below_minimum"
+	PublicHeldAfterExpiry  PublicHeldReason = "after_expiry"
+	PublicHeldUnderReview  PublicHeldReason = "under_review"
+)
+
+type PublicHeldDeposit struct {
+	TxidIn     string           `json:"txid_in"`
+	ValueCoin  string           `json:"value_coin"`
+	Reason     PublicHeldReason `json:"reason"`
+	LastUpdate time.Time        `json:"last_update"`
+}
+
 type PublicLogs struct {
+	HeldDeposits        []PublicHeldDeposit `json:"held_deposits"`
 	Status              string              `json:"status"`
 	AddressIn           string              `json:"address_in"`
 	AddressOut          string              `json:"address_out"`

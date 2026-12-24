@@ -366,7 +366,7 @@ func TestPublicOperations(t *testing.T) {
 			if q.Get("callback") == "" {
 				t.Error("callback missing")
 			}
-			writeJSON(w, 200, `{"status":"success","address_in":"TIn","address_out":"TOut","callback_url":"https://shop.example/hook","notify_pending":true,"notify_confirmations":19,"priority":"default","callbacks":[{"txid_in":"a","txid_out":"b","value_coin":"100.000000","value_forwarded_coin":"98.200000","confirmations":21,"last_update":"2026-10-25T12:00:00Z","result":"done","fee_percent":"0.50","fee_coin":"1.800000","logs":[{"request_url":"https://shop.example/hook?x=1","response_status":200,"responses":"*ok*","next_try":null,"pending":0,"confirmed":1}]}]}`)
+			writeJSON(w, 200, `{"status":"success","address_in":"TIn","address_out":"TOut","callback_url":"https://shop.example/hook","notify_pending":true,"notify_confirmations":19,"priority":"default","held_deposits":[{"txid_in":"held-in","value_coin":"5.000000","reason":"below_minimum","last_update":"2026-10-25T12:00:00Z"}],"callbacks":[{"txid_in":"a","txid_out":"b","value_coin":"100.000000","value_forwarded_coin":"98.200000","confirmations":21,"last_update":"2026-10-25T12:00:00Z","result":"done","fee_percent":"0.50","fee_coin":"1.800000","logs":[{"uuid":"stored-callback-id","request_url":"https://shop.example/hook?x=1","response_status":200,"responses":"*ok*","next_try":null,"pending":0,"confirmed":1}]}]}`)
 		case "/trc20/usdt/estimate/":
 			writeJSON(w, 200, `{"status":"success","estimated_cost":"15.000000"}`)
 		case "/trc20/usdt/qrcode/":
@@ -405,6 +405,9 @@ func TestPublicOperations(t *testing.T) {
 	logs, err := c.PublicLogs(ctx, "trc20/usdt", "https://shop.example/hook")
 	if err != nil || !logs.NotifyPending || logs.Callbacks[0].Result != "done" || logs.Callbacks[0].Logs[0].NextTry != nil || logs.Callbacks[0].ValueForwardedCoin != "98.200000" {
 		t.Fatalf("%v %+v", err, logs)
+	}
+	if logs.Callbacks[0].Logs[0].UUID != "stored-callback-id" || len(logs.HeldDeposits) != 1 || logs.HeldDeposits[0].Reason != PublicHeldBelowMinimum || logs.HeldDeposits[0].ValueCoin != "5.000000" || logs.HeldDeposits[0].LastUpdate.IsZero() {
+		t.Fatalf("unexpected public reconciliation fields: %+v", logs)
 	}
 	est, err := c.PublicEstimate(ctx, "trc20/usdt")
 	if err != nil || est.EstimatedCost != "15.000000" {
@@ -544,5 +547,27 @@ func TestNewUsesSuawaveDefaults(t *testing.T) {
 	}
 	if c.base.String() != "https://api.suawave.com" || c.userAgent != "suawave-go/1" {
 		t.Fatalf("unexpected defaults: %s %s", c.base, c.userAgent)
+	}
+}
+
+func TestPublicHeldDepositsReasonsAndEmptyArray(t *testing.T) {
+	for _, reason := range []PublicHeldReason{PublicHeldBelowMinimum, PublicHeldAfterExpiry, PublicHeldUnderReview} {
+		t.Run(string(reason), func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				body, _ := json.Marshal(PublicLogs{Status: "success", Callbacks: []PublicLogCallback{}, HeldDeposits: []PublicHeldDeposit{{TxidIn: "held", ValueCoin: "9007199254740993.000001", Reason: reason, LastUpdate: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)}}})
+				writeJSON(w, 200, string(body))
+			})
+			logs, err := c.PublicLogs(t.Context(), "trc20/usdt", "https://shop.example/hook")
+			if err != nil || len(logs.HeldDeposits) != 1 || logs.HeldDeposits[0].Reason != reason || logs.HeldDeposits[0].ValueCoin != "9007199254740993.000001" {
+				t.Fatalf("%v %+v", err, logs)
+			}
+		})
+	}
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, 200, `{"status":"success","callbacks":[],"held_deposits":[]}`)
+	})
+	logs, err := c.PublicLogs(t.Context(), "trc20/usdt", "https://shop.example/hook")
+	if err != nil || logs.HeldDeposits == nil || len(logs.HeldDeposits) != 0 {
+		t.Fatalf("%v %+v", err, logs)
 	}
 }

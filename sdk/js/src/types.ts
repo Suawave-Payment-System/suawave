@@ -157,6 +157,7 @@ export interface PublicCreateResponse {
   address_out: string;
   callback_url: string;
   minimum_transaction_coin: DecimalString;
+  expires_at: string;
 }
 
 export interface PublicInfoResponse {
@@ -167,6 +168,7 @@ export interface PublicInfoResponse {
 }
 
 export interface PublicLogEntry {
+  uuid: string;
   request_url: string;
   response_status: number;
   responses: string;
@@ -188,7 +190,15 @@ export interface PublicLogCallback {
   logs: PublicLogEntry[];
 }
 
+export interface PublicHeldDeposit {
+  txid_in: string;
+  value_coin: DecimalString;
+  reason: 'below_minimum' | 'after_expiry' | 'under_review';
+  last_update: string;
+}
+
 export interface PublicLogsResponse {
+  held_deposits: PublicHeldDeposit[];
   status: 'success';
   address_in: string;
   address_out: string;

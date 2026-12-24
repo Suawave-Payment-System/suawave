@@ -148,6 +148,10 @@ def faq_readme(items):
     return '\n\n'.join('= %s =\n\n%s' % (i['q'], i['a']) for i in items)
 
 
+def numbered(items):
+    return '\n'.join('%d. %s' % (i, item) for i, item in enumerate(items, 1))
+
+
 def render_readme(listing, text):
     title = field(listing, 'wordpress', 'title')
     text = sub_once(r'^=== .+ ===$', '=== %s ===' % title, text, re.M)
@@ -155,10 +159,14 @@ def render_readme(listing, text):
     text = sub_once(r'(?<=\n\n)[^\n=][^\n]*(?=\n\n== Description ==)', field(listing, 'wordpress', 'short'), text)
     long_text = '\n\n'.join(field(listing, 'wordpress', 'long'))
     bullets = '\n'.join('* ' + f for f in field(listing, 'wordpress', 'features'))
-    description_body = '%s\n\nFeatures:\n\n%s\n\n' % (long_text, bullets)
+    steps = numbered(field(listing, 'wordpress', 'how_it_works'))
+    networks = '\n'.join('* ' + n for n in field(listing, 'wordpress', 'networks'))
+    description_body = '%s\n\n= How a payment works =\n\n%s\n\n= Supported tokens and networks =\n\n%s\n\n%s\n\n= Features =\n\n%s\n\n' % (
+        long_text, steps, networks, field(listing, 'wordpress', 'networks_note'), bullets)
     text = sub_once(r'(== Description ==\n\n).*?(?=== External services ==)', lambda m: m.group(1) + description_body, text, re.S)
     faq = faq_readme(field(listing, 'wordpress', 'faq'))
-    text = sub_once(r'(== Frequently Asked Questions ==\n\n).*?(?=\n== Changelog ==)', lambda m: m.group(1) + faq + '\n', text, re.S)
+    text = sub_once(r'(== Frequently Asked Questions ==\n\n).*?(?=\n== Screenshots ==)', lambda m: m.group(1) + faq + '\n', text, re.S)
+    text = sub_once(r'(== Screenshots ==\n\n).*?(?=\n== Changelog ==)', lambda m: m.group(1) + numbered(field(listing, 'wordpress', 'screenshots')) + '\n', text, re.S)
     changelog = '\n\n'.join('= %s =\n%s' % (c['version'], '\n'.join('* ' + n for n in c['notes'])) for c in field(listing, 'wordpress', 'changelog'))
     upgrade = '\n\n'.join('= %s =\n%s' % (c['version'], ' '.join(c['notes'])) for c in field(listing, 'wordpress', 'changelog'))
     text = sub_once(r'== Changelog ==.*\Z', '== Changelog ==\n\n%s\n\n== Upgrade Notice ==\n\n%s\n' % (changelog, upgrade), text, re.S)

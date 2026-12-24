@@ -10,9 +10,11 @@ import suawave "github.com/Suawave-Payment-System/suawave/sdk/go"
 
 Requires Go 1.24 or newer.
 
+USDT and USDC on BNB Smart Chain use 18 decimals. TRON USDT and Ethereum USDT and USDC use 6. When converting decimal strings to integer base units, use the asset’s network-specific decimals; the JavaScript SDK’s `toBaseUnits` also needs that number.
+
 ## Create a deposit address (public API)
 
-The public endpoints need no registration and no API key. You give the gateway a payout address and a callback URL; it gives you a permanent deposit address and calls your URL when money arrives.
+The public endpoints need no registration and no API key. You give the gateway a payout address and a callback URL; it gives you a deposit address for an order open for 24 hours in production or 15 minutes in test, and sends signed callbacks for eligible deposits. Use `PublicOrder.ExpiresAt` as the deadline and stop showing the address then. The address stays bound to its ticker and callback pair; repeating create returns the same address and deadline without extending it. Deposits outside the short timing grace and deposits below the minimum are held without forwarding or callbacks. Poll `PublicLogs`: `Callbacks` lists eligible deposits and stored attempt `UUID` values; `HeldDeposits` lists still-held deposits separately, with reasons `below_minimum`, `after_expiry` or `under_review`. Held amounts never count as payment. Use a new callback URL for each payment, new attempt, month or top-up.
 
 ```go
 package main

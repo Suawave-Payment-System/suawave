@@ -158,7 +158,7 @@ describe('public operations', () => {
   it('publicInfo, publicLogs and publicEstimate', async () => {
     const { server, client } = await clientFor((request, response) => {
       if (request.url.includes('/logs/')) {
-        sendJson(response, 200, { status: 'success', address_in: 'a', address_out: 'b', callback_url: 'c', notify_pending: true, notify_confirmations: 19, priority: 'default', callbacks: [] });
+        sendJson(response, 200, { status: 'success', address_in: 'a', address_out: 'b', callback_url: 'c', notify_pending: true, notify_confirmations: 19, priority: 'default', callbacks: [], held_deposits: [] });
       } else if (request.url.includes('/estimate/')) {
         sendJson(response, 200, { status: 'success', estimated_cost: '15.000000' });
       } else {
@@ -452,4 +452,28 @@ it('uses the Suawave API by default', async () => {
     return new Response(JSON.stringify(paymentFixture));
   }, apiKey: 'key_test' });
   assert.deepEqual(await client.getPayment('payment-1'), paymentFixture);
+});
+
+describe('public held deposit reconciliation', () => {
+  for (const reason of ['below_minimum', 'after_expiry', 'under_review'] as const) {
+    it(`preserves ${reason}, exact amounts and stored callback ids`, async () => {
+      const held = { txid_in: 'held-in', value_coin: '9007199254740993.000001', reason, last_update: '2026-12-19T12:00:00Z' };
+      const { client } = await clientFor((_, response) => sendJson(response, 200, {
+        status: 'success', address_in: 'a', address_out: 'b', callback_url: 'https://shop.example/hook',
+        notify_pending: false, notify_confirmations: 19, priority: 'default', held_deposits: [held],
+        callbacks: [{ txid_in: 'eligible', txid_out: '', value_coin: '10.000000', value_forwarded_coin: '0.000000', confirmations: 1,
+          last_update: held.last_update, result: 'pending', fee_percent: '0.00', fee_coin: '0.000000',
+          logs: [{ uuid: 'stored-callback-id', request_url: 'https://shop.example/hook', response_status: 500, responses: '', next_try: null, pending: 1, confirmed: 0 }] }],
+      }), null);
+      const logs = await client.publicLogs('trc20/usdt', 'https://shop.example/hook');
+      assert.deepEqual(logs.held_deposits, [held]);
+      assert.equal(logs.callbacks[0]?.logs[0]?.uuid, 'stored-callback-id');
+      const typedReason: 'below_minimum' | 'after_expiry' | 'under_review' = logs.held_deposits[0]!.reason;
+      assert.equal(typedReason, reason);
+    });
+  }
+  it('keeps held_deposits as an empty array', async () => {
+    const { client } = await clientFor((_, response) => sendJson(response, 200, { status: 'success', callbacks: [], held_deposits: [] }), null);
+    assert.deepEqual((await client.publicLogs('trc20/usdt', 'https://shop.example/hook')).held_deposits, []);
+  });
 });

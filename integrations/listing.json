@@ -57,11 +57,10 @@
   "platforms": {
     "wordpress": {
       "title": "Suawave Payments",
-      "short": "Accept stablecoin payments such as USDT in WooCommerce. An order is paid only after a signed callback verifies.",
+      "short": "Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.",
       "long": [
-        "Suawave Payments adds a stablecoin payment method to WooCommerce and a small invoice API for plain WordPress. At checkout the plugin asks the Suawave API for a deposit address and shows the exact amount, the address and a QR code.",
-        "The order is marked paid only when the API sends a callback whose RSA signature verifies. A pending callback never pays an order.",
-        "The payout address is your own wallet. Every deposit is forwarded there."
+        "Suawave Payments is a crypto payment gateway plugin for WooCommerce. Your customer pays in USDT or USDC, and the payment is forwarded to your own wallet, minus fees. There is no registration, no account and no API key: you enter your wallet address, choose a token and network, and paste one public key.",
+        "The order is marked paid only when the API sends a callback whose RSA signature verifies. A pending callback never pays an order."
       ],
       "features": [
         "Shows the deposit address, the amount, the network and the minimum deposit on the thank-you page and in the order email, and a QR code on the thank-you page.",
@@ -77,6 +76,18 @@
         {
           "q": "Do I need an account or an API key?",
           "a": "No. The plugin uses the public Suawave API, which needs no registration and no key."
+        },
+        {
+          "q": "Which tokens and networks are supported?",
+          "a": "USDT on TRON (TRC20), BNB Smart Chain (BEP20) and Ethereum (ERC20), and USDC on BNB Smart Chain and Ethereum. Enter the ticker in the \"Asset and chain\" setting, for example `trc20/usdt`."
+        },
+        {
+          "q": "What does it cost?",
+          "a": "The plugin is free. Suawave takes a service fee and a network fee from each payment before it forwards the rest to your wallet. The current fees and the minimum payment for each network are at https://suawave.com/docs/fees.html."
+        },
+        {
+          "q": "How long does the customer have to pay?",
+          "a": "24 hours from the moment the deposit address is created. The order page shows the deadline. A payment sent after it is held and does not mark the order paid."
         },
         {
           "q": "Where do I get the callback public key?",
@@ -100,11 +111,11 @@
         }
       ],
       "tags": [
-        "crypto",
-        "stablecoin",
-        "payments",
-        "woocommerce",
-        "usdt"
+        "crypto payment gateway",
+        "usdt",
+        "usdc",
+        "trc20",
+        "woocommerce"
       ],
       "changelog": [
         {
@@ -120,7 +131,27 @@
             "First release."
           ]
         }
-      ]
+      ],
+      "how_it_works": [
+        "The customer chooses the crypto payment method at checkout and places the order.",
+        "The thank-you page shows the exact amount, the deposit address, the network and a QR code. The order email repeats the amount and the address.",
+        "The customer sends the payment from any wallet or exchange that supports the network.",
+        "Once the network confirms the deposit, Suawave forwards it to your wallet, minus fees, and sends your shop a signed callback. The plugin checks the signature and marks the order paid."
+      ],
+      "networks": [
+        "USDT on TRON: `trc20/usdt`",
+        "USDT on BNB Smart Chain: `bep20/usdt`",
+        "USDC on BNB Smart Chain: `bep20/usdc`",
+        "USDT on Ethereum: `erc20/usdt`",
+        "USDC on Ethereum: `erc20/usdc`"
+      ],
+      "screenshots": [
+        "The payment method at checkout.",
+        "The amount, deposit address, network, deadline and QR code after the order is placed.",
+        "The plugin settings: token and network, and your payout address.",
+        "The plugin settings: callback public key and test mode."
+      ],
+      "networks_note": "The shop offers one token and network at a time, and you can change it in the settings. Fees and minimum payments depend on the network: [see the fees](https://suawave.com/docs/fees.html)."
     },
     "woocommerce_composer": {
       "description": "WooCommerce and WordPress stablecoin payment plugin with RSA-signed callbacks."

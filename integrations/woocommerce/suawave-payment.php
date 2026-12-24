@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Suawave Payments
  * Plugin URI: https://suawave.com/docs
- * Description: Accept stablecoin payments such as USDT in WooCommerce. An order is paid only after a signed callback verifies.
+ * Description: Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.
  * Version: 1.0.1
  * Requires at least: 6.0
  * Requires PHP: 8.3

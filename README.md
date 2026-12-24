@@ -39,6 +39,8 @@ Your customer pays USDT from any wallet. Your store marks the order paid only af
 | 🟨 | [**TypeScript / JavaScript client**](sdk/js) | `npm install @suawave/gateway-client` |
 | 🤖 | [**MCP server launcher**](cmd/mcp/npm) | `npx @suawave/mcp` · [guide](https://suawave.com/integrations/mcp.html) |
 
+Ready to run: [**crypto-license-shop**](https://github.com/Suawave-Payment-System/crypto-license-shop), a self-hosted shop that sells software license keys for USDT.
+
 Each folder has its own README with configuration steps, and `integrations/listing.json` holds the one description every package and store listing is rendered from.
 
 ## 🚀 Quick start
