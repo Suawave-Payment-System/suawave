@@ -47,6 +47,13 @@ final class FakeDb
             $this->rows[$args[0]] = $args[1] ?? '1';
             return 1;
         }
+        if (str_starts_with($sql, 'UPDATE') && str_contains($sql, 'CAST(option_value AS UNSIGNED) <=')) {
+            if (!array_key_exists($args[1], $this->rows) || (int) $this->rows[$args[1]] > (int) $args[2]) {
+                return 0;
+            }
+            $this->rows[$args[1]] = $args[0];
+            return 1;
+        }
         if (str_starts_with($sql, 'UPDATE')) {
             $this->rows[$args[1]] = $args[0];
             return 1;

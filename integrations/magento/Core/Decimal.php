@@ -7,6 +7,11 @@ namespace Suawave\Payment\Core;
 class Decimal
 {
     private const PATTERN = '/^[0-9]+(\.[0-9]+)?$/D';
+    private const ZERO_DECIMAL_CURRENCIES = [
+        'BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG',
+        'RWF', 'UGX', 'UYI', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
+    ];
+    private const THREE_DECIMAL_CURRENCIES = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
 
     public static function isValid(string $value): bool
     {
@@ -62,8 +67,28 @@ class Decimal
 
     public static function twoPlaces(string $value): string
     {
+        return self::roundHalfUp($value, 2);
+    }
+
+    public static function roundHalfUp(string $value, int $places): string
+    {
         self::assertValid($value);
-        return bcadd(bcadd($value, '0.005', 3), '0', 2);
+        $half = $places === 0 ? '0.5' : '0.' . str_repeat('0', $places) . '5';
+        return bcadd(bcadd($value, $half, $places + 1), '0', $places);
+    }
+
+    public static function fiatPlaces(string $currency): int
+    {
+        $code = strtoupper(trim($currency));
+        if (in_array($code, self::ZERO_DECIMAL_CURRENCIES, true)) {
+            return 0;
+        }
+        return in_array($code, self::THREE_DECIMAL_CURRENCIES, true) ? 3 : 2;
+    }
+
+    public static function fiat(string $value, string $currency): string
+    {
+        return self::roundHalfUp($value, self::fiatPlaces($currency));
     }
 
     public static function display(string $value, ?int $places): string

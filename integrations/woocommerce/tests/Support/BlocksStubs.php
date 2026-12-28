@@ -26,6 +26,7 @@ namespace {
         {
             public $id = '';
             public $supports = [];
+            public $form_fields = [];
 
             public function get_option($key)
             {
@@ -41,6 +42,33 @@ namespace {
         function get_option(string $name, $default = false)
         {
             return $GLOBALS['suawave_test_options'][$name] ?? $default;
+        }
+    }
+
+    if (!function_exists('update_option')) {
+        function update_option(string $name, $value, $autoload = null): bool
+        {
+            $GLOBALS['suawave_test_options'][$name] = $value;
+            return true;
+        }
+    }
+
+    if (!function_exists('wp_parse_url')) {
+        function wp_parse_url(string $url, int $component = -1)
+        {
+            return parse_url($url, $component);
+        }
+    }
+
+    if (!class_exists('WC_Admin_Settings')) {
+        final class WC_Admin_Settings
+        {
+            public static array $errors = [];
+
+            public static function add_error($message): void
+            {
+                self::$errors[] = $message;
+            }
         }
     }
 

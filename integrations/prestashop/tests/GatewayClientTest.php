@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Suawave\Tests;
 
 use Suawave\CheckoutService;
+use Suawave\Quote;
 use Suawave\Decimal;
 use Suawave\GatewayClient;
 use Suawave\GatewayException;
@@ -71,13 +72,12 @@ final class GatewayClientTest extends TestCase
         $service = new CheckoutService(
             new GatewayClient('https://api.example', $transport),
             $store,
-            'trc20/usdt',
-            'TPayout',
+            ['trc20/usdt' => 'TPayout'],
             'https://shop.example/index.php?fc=module&module=suawave&controller=callback'
         );
 
-        $first = $service->begin(7, '25.00');
-        $second = $service->begin(7, '25.00');
+        $first = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $this->assertSame(0, $first->orderId);
         $attached = $service->attachOrder($first, 55);
         $this->assertSame(55, $store->findByCartId(7)->orderId);
@@ -96,11 +96,11 @@ final class GatewayClientTest extends TestCase
             'status' => 'success', 'address_in' => 'TDeposit', 'address_out' => 'TPayout',
             'callback_url' => 'u', 'minimum_transaction_coin' => '10.000000',
         ]))]);
-        $service = new CheckoutService(new GatewayClient('https://api.example', $transport), new InMemoryPaymentStore(), 'trc20/usdt', 'TPayout', 'https://shop.example/cb');
+        $service = new CheckoutService(new GatewayClient('https://api.example', $transport), new InMemoryPaymentStore(), ['trc20/usdt' => 'TPayout'], 'https://shop.example/cb');
 
         $this->expectException(GatewayException::class);
 
-        $service->begin(7, '9.99');
+        $service->begin(7, 'trc20/usdt', new Quote('9.99', 'USD'));
     }
 
     public function testQrCodeRequestShapeAndPngDataUri(): void

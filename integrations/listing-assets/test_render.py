@@ -37,10 +37,20 @@ class ListingTest(unittest.TestCase):
             rendered = render.render_all(self.tmp)[rel]
             self.assertEqual(rendered, original)
             with open(path, 'w', encoding='utf-8') as handle:
-                handle.write(original.replace(render.load(self.tmp)['product']['php_min'], '8.1', 1) if rel in render.PHP_ONLY else original.replace('stablecoin', 'coin', 1) if 'stablecoin' in original else original + ' ')
+                handle.write(self.hand_edit(rel, original))
             self.assertEqual(render.drift(self.tmp), [rel], rel)
             with open(path, 'w', encoding='utf-8') as handle:
                 handle.write(original)
+
+    def hand_edit(self, rel, original):
+        listing = render.load(self.tmp)
+        if rel in render.PHP_ONLY:
+            return original.replace(listing['product']['php_min'], '8.1', 1)
+        texts = ['stablecoin'] + [render.description(listing, platform) for platform in listing['platforms']]
+        for text in texts:
+            if text and text in original:
+                return original.replace(text, text + ' edited', 1)
+        return original + ' '
 
     def test_php_floor_reaches_every_metadata_file_and_readme(self):
         path = os.path.join(self.tmp, 'integrations/listing.json')

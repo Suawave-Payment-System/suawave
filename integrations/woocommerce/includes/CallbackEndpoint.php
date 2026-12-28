@@ -27,11 +27,14 @@ final class CallbackEndpoint
         $query = CallbackParser::parseQuery($request[1]) ?? [];
         global $wpdb;
         $store = CallbackProcessor::sourceOf($query) === 'wp' ? new WpInvoiceStore() : new WooOrderStore();
+        $keys = Config::keys();
         $handler = new CallbackHandler(
-            Settings::callbackPublicKey(),
-            Settings::trustedOrigin(),
+            $keys->ensure(),
+            Config::trustedOrigin(),
             new CallbackProcessor($store, new WpLedger($wpdb), new WpOrderLock($wpdb)),
-            Settings::testMode()
+            Config::testMode(),
+            $keys,
+            static fn (array $query): array => is_string($query['order'] ?? null) && is_string($query['nonce'] ?? null) ? $store->callbackOrigins($query['order'], $query['nonce']) : []
         );
         $result = $handler->handle(...$request);
         status_header($result->status);

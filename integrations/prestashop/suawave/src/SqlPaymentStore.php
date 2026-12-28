@@ -64,6 +64,8 @@ final class SqlPaymentStore implements PaymentStore
             . '`received` = ' . $this->quote($record->received) . ', '
             . '`status` = ' . $this->quote($record->status) . ', '
             . '`expires_at` = ' . ($record->expiresAt === null ? 'NULL' : (string) $record->expiresAt) . ', '
+            . '`quote` = ' . $this->quote($record->quote) . ', '
+            . '`callback_origin` = ' . $this->quote($record->callbackOrigin) . ', '
             . '`date_add` = NOW() '
             . 'ON DUPLICATE KEY UPDATE '
             . '`id_order` = VALUES(`id_order`), `received` = VALUES(`received`), `status` = VALUES(`status`)'
@@ -120,7 +122,9 @@ final class SqlPaymentStore implements PaymentStore
             (string) $row['minimum'],
             (string) $row['received'],
             (string) $row['status'],
-            isset($row['expires_at']) && $row['expires_at'] !== '' ? (int) $row['expires_at'] : null
+            isset($row['expires_at']) && $row['expires_at'] !== '' ? (int) $row['expires_at'] : null,
+            isset($row['quote']) ? (string) $row['quote'] : '',
+            isset($row['callback_origin']) ? (string) $row['callback_origin'] : ''
         );
     }
 }

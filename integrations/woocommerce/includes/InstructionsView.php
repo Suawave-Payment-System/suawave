@@ -42,7 +42,7 @@ final class InstructionsView
         $html .= '<ul>';
         $html .= '<li>' . esc_html($instruction) . ' <strong>' . esc_html($amount . ' ' . $symbol) . '</strong></li>';
         $html .= '<li>' . esc_html(__('To address:', 'suawave-payments')) . ' <strong style="word-break:break-all">' . esc_html($address) . '</strong></li>';
-        $html .= '<li>' . esc_html(__('Network:', 'suawave-payments')) . ' ' . esc_html($ticker) . '</li>';
+        $html .= '<li>' . esc_html(__('Network:', 'suawave-payments')) . ' ' . esc_html(Networks::coinLabel($ticker)) . '</li>';
         $html .= '<li>' . esc_html(__('Minimum deposit:', 'suawave-payments')) . ' ' . esc_html($minimum . ' ' . $symbol) . '</li>';
         if ($expiresAt !== null) {
             $html .= '<li>' . esc_html(__('Pay before:', 'suawave-payments')) . ' <strong>' . esc_html(PaymentWindow::format($expiresAt, $zone)) . '</strong></li>';
@@ -88,7 +88,7 @@ final class InstructionsView
         } else {
             $lines[] = self::instruction($meta) . ' ' . $amount . ' ' . $symbol;
             $lines[] = __('To address:', 'suawave-payments') . ' ' . $address;
-            $lines[] = __('Network:', 'suawave-payments') . ' ' . $ticker;
+            $lines[] = __('Network:', 'suawave-payments') . ' ' . Networks::coinLabel($ticker);
             $lines[] = __('Minimum deposit:', 'suawave-payments') . ' ' . self::rounded((string) ($meta['minimum'] ?? ''), $ticker) . ' ' . $symbol;
             if ($expiresAt !== null) {
                 $lines[] = __('Pay before:', 'suawave-payments') . ' ' . PaymentWindow::format($expiresAt, $zone);

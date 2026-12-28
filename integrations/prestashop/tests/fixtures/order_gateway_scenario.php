@@ -46,11 +46,24 @@ namespace {
         }
     }
 
+    class Currency
+    {
+        public $id = 0;
+        public $iso_code = 'USD';
+        public $precision = 2;
+
+        public function __construct($id)
+        {
+            $this->id = (int) $id === 1 ? 1 : 0;
+        }
+    }
+
     class Order
     {
         public $id = 0;
         public $current_state = 0;
         public $id_lang = 1;
+        public $id_currency = 1;
 
         public function __construct($id)
         {
@@ -62,6 +75,11 @@ namespace {
         public static function cleanHistoryCache()
         {
             $GLOBALS['cache_cleaned']++;
+        }
+
+        public function getOrdersTotalPaid()
+        {
+            return (float) ($GLOBALS['orders'][(int) $this->id]['total'] ?? 0);
         }
     }
 
@@ -116,7 +134,7 @@ namespace {
     }
 
     $scenario = $argv[2];
-    $GLOBALS['orders'] = [55 => ['id' => 55, 'current_state' => 9]];
+    $GLOBALS['orders'] = [55 => ['id' => 55, 'current_state' => 9, 'total' => $scenario === 'order_changed' ? 30.0 : 12.0, 'id_currency' => $scenario === 'currency_missing' ? 2 : 1]];
     $GLOBALS['history'] = [];
     $GLOBALS['emails'] = [];
     $GLOBALS['messages'] = [];
@@ -126,7 +144,8 @@ namespace {
     $GLOBALS['mail'] = ['mail_false' => 'false', 'mail_throws' => 'throws'][$scenario] ?? 'sent';
 
     $store = new InMemoryPaymentStore();
-    $store->save(new PaymentRecord(7, 55, 'nonce-1', 'trc20/usdt', 'TA', 'TPayout', '12.00', '10', '0', PaymentRecord::AWAITING));
+    $quoted = in_array($scenario, ['order_changed', 'order_same', 'currency_missing'], true) ? '12.00 USD' : '';
+    $store->save(new PaymentRecord(7, 55, 'nonce-1', 'trc20/usdt', 'TA', 'TPayout', '12.00', '10', '0', PaymentRecord::AWAITING, null, $quoted));
     $pair = TestKeyPair::generate();
     $processor = new CallbackProcessor(new StaticKeyProvider($pair->publicPem, $pair->publicPem), 'https://shop.example', $store, new PrestashopOrderGateway(), new PrestashopFailureLog());
     $uri = '/cb?' . http_build_query([

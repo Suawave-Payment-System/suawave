@@ -26,6 +26,7 @@ class OrderPaymentLedger implements AttemptLedgerInterface
     public const EXPIRY_NOTED = ExpectedPayment::EXPIRY_NOTED;
     public const PREVIOUS = ExpectedPayment::PREVIOUS;
     public const PAID_BY = ExpectedPayment::PAID_BY;
+    public const QUOTE_CHANGED_NOTE = 'The order total or currency changed after this payment address was quoted, so the deposit does not mark the order paid. Check the amount by hand, or let the customer get a new payment address once the window closes.';
     public const RECONCILE_NOTE = 'Suawave payment received on a previous attempt, reconcile: deposit %s of %s (event %s) arrived after the order was paid. The order status was not changed.';
 
     public function __construct(
@@ -43,7 +44,11 @@ class OrderPaymentLedger implements AttemptLedgerInterface
             return null;
         }
         $info = $order->getPayment()->getAdditionalInformation();
-        return ExpectedPayment::fromInfo($orderReference, is_array($info) ? $info : []);
+        $currency = (string) $order->getOrderCurrencyCode();
+        return ExpectedPayment::fromInfo($orderReference, is_array($info) ? $info : [], [
+            'amount' => Decimal::fiat(Decimal::fromStorage($order->getGrandTotal() ?? '0'), $currency),
+            'currency' => $currency,
+        ], (int) $order->getStoreId());
     }
 
     public function replaceAttempt(string $orderReference, array $opened): void
@@ -88,7 +93,8 @@ class OrderPaymentLedger implements AttemptLedgerInterface
         string $depositAmount,
         string $newReceivedTotal,
         bool $fullyPaid,
-        ?int $previousAttempt = null
+        ?int $previousAttempt = null,
+        bool $quoteChanged = false
     ): void {
         $order = $this->loadOrFail($orderReference);
         $payment = $order->getPayment();
@@ -130,6 +136,9 @@ class OrderPaymentLedger implements AttemptLedgerInterface
             $order->addCommentToStatusHistory($comment);
             $this->orders->save($order);
             return;
+        }
+        if ($quoteChanged) {
+            $comment .= ' ' . self::QUOTE_CHANGED_NOTE;
         }
         $order->addCommentToStatusHistory($comment);
         $this->orders->save($order);

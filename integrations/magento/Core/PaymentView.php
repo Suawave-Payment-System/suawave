@@ -70,16 +70,33 @@ class PaymentView
         if ($state === self::PAID) {
             return [(string) $translate('Payment') => (string) $translate('Received')];
         }
-        if ($payment->expiresAt === null) {
-            return [];
-        }
-        $formatted = (string) $deadline($payment->expiresAt);
+        $formatted = $payment->expiresAt === null ? '' : (string) $deadline($payment->expiresAt);
         if ($state === self::CLOSED) {
             return [
                 (string) $translate('Payment window closed on') => $formatted,
                 (string) $translate('Order') => $orderId,
             ];
         }
-        return [(string) $translate('Pay before') => $formatted];
+        $places = Decimal::displayPlaces($payment->ticker);
+        $symbol = Networks::symbol($payment->ticker);
+        $lines = [(string) $translate('Coin') => Networks::coinLabel($payment->ticker)];
+        $received = $payment->receivedAmount;
+        if (Decimal::isPositive($received) && Decimal::compare($received, $payment->expectedAmount) >= 0) {
+            $lines[(string) $translate('Payment')] = (string) $translate('Amount received, awaiting confirmation');
+            return $lines;
+        }
+        $lines[(string) $translate('Amount')] = Decimal::display($payment->expectedAmount, $places) . ' ' . $symbol;
+        if (Decimal::isPositive($received)) {
+            $lines[(string) $translate('Received so far')] = Decimal::display($received, $places) . ' ' . $symbol;
+            $lines[(string) $translate('Still to pay')] = Decimal::display(
+                Decimal::subtract($payment->expectedAmount, $received),
+                $places
+            ) . ' ' . $symbol;
+        }
+        $lines[(string) $translate('Deposit address')] = $payment->depositAddress;
+        if ($formatted !== '') {
+            $lines[(string) $translate('Pay before')] = $formatted;
+        }
+        return $lines;
     }
 }

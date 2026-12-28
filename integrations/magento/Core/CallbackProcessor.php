@@ -57,15 +57,30 @@ class CallbackProcessor
 
     private function signatureMatches(string $signature, string $signedBytes): bool
     {
-        $cached = $this->keys->current();
-        if ($this->verifier->verify($cached, $signature, $signedBytes)) {
+        $pinned = $this->keys->pinned();
+        if ($pinned === '') {
+            throw new InvalidKeyException('no verified callback public key is available');
+        }
+        if ($this->verifier->verify($pinned, $signature, $signedBytes)) {
             return true;
         }
-        $fresh = $this->keys->refresh();
-        if ($fresh === $cached) {
+        $candidate = $this->keys->candidate();
+        if ($candidate !== ''
+            && $candidate !== $pinned
+            && $this->verifier->verify($candidate, $signature, $signedBytes)
+        ) {
+            $this->keys->promote($candidate);
+            return true;
+        }
+        $fresh = $this->keys->refetch();
+        if ($fresh === '' || $fresh === $pinned || $fresh === $candidate) {
             return false;
         }
-        return $this->verifier->verify($fresh, $signature, $signedBytes);
+        if ($this->verifier->verify($fresh, $signature, $signedBytes)) {
+            $this->keys->promote($fresh);
+            return true;
+        }
+        return false;
     }
 
     private function isTestCallback(array $fields): bool
@@ -133,14 +148,16 @@ class CallbackProcessor
         $received = $attempt === null ? $current->receivedAmount : $current->previous[$attempt]['received'];
         $expected = $attempt === null ? $current->expectedAmount : $current->previous[$attempt]['expected'];
         $total = Decimal::add($received, $amount);
+        $quoteChanged = !$current->quoteMatchesOrder($attempt);
         $this->ledger->applyDeposit(
             $reference,
             $uuid,
             $deposit,
             $amount,
             $total,
-            Decimal::atLeast($total, $expected),
-            $attempt
+            !$quoteChanged && Decimal::atLeast($total, $expected),
+            $attempt,
+            $quoteChanged
         );
         return CallbackResponse::acknowledged();
     }

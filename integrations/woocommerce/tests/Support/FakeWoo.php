@@ -29,6 +29,14 @@ namespace Suawave\Tests\Support {
             self::$rows[$id] = ['status' => $status, 'meta' => $meta, 'notes' => [], 'completed' => []];
         }
 
+        public static function editTotal(int $id, string $total, string $currency = 'USD'): void
+        {
+            self::$rows[$id]['total'] = $total;
+            self::$rows[$id]['currency'] = $currency;
+            self::forgetDatastore($id);
+            self::forget($id);
+        }
+
         public static function order(int $id): \WC_Order
         {
             return \WC_Order::fromRow($id, self::$rows[$id]);
@@ -80,7 +88,7 @@ namespace Suawave\Tests\Support {
                 self::$db->log[] = 'order:read';
             }
             if (!isset(self::$ordersData[self::$request][$id])) {
-                self::$ordersData[self::$request][$id] = ['status' => self::$rows[$id]['status'], 'notes' => self::$rows[$id]['notes'], 'completed' => self::$rows[$id]['completed']];
+                self::$ordersData[self::$request][$id] = ['status' => self::$rows[$id]['status'], 'notes' => self::$rows[$id]['notes'], 'completed' => self::$rows[$id]['completed'], 'total' => self::$rows[$id]['total'] ?? '100.00', 'currency' => self::$rows[$id]['currency'] ?? 'USD'];
             }
             if (!isset(self::$ordersMeta[self::$request][$id])) {
                 self::$ordersMeta[self::$request][$id] = self::$rows[$id]['meta'];
@@ -159,13 +167,13 @@ namespace {
             private array $deletes = [];
             private bool $statusChanged = false;
 
-            public function __construct(private int $id, private string $method = 'suawave', private string $total = '100.00')
+            public function __construct(private int $id, private string $method = 'suawave', private string $total = '100.00', private string $currency = 'USD')
             {
             }
 
             public static function fromRow(int $id, array $row): self
             {
-                $order = new self($id);
+                $order = new self($id, 'suawave', (string) ($row['total'] ?? '100.00'), (string) ($row['currency'] ?? 'USD'));
                 $order->status = $row['status'];
                 $order->meta = $row['meta'];
                 $order->notes = $row['notes'];
@@ -195,7 +203,7 @@ namespace {
 
             public function get_currency(): string
             {
-                return 'USD';
+                return $this->currency;
             }
 
             public function get_meta(string $key): mixed

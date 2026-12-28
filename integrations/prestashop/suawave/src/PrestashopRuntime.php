@@ -8,33 +8,89 @@ use Configuration;
 use Context;
 use DateTimeZone;
 use Exception;
+use Shop;
+use Tools;
 
 final class PrestashopRuntime
 {
-    public const API_URL = 'SUAWAVE_API_URL';
-    public const TICKER = 'SUAWAVE_TICKER';
-    public const PAYOUT = 'SUAWAVE_PAYOUT';
-    public const ORIGIN = 'SUAWAVE_ORIGIN';
-    public const CURRENCY = 'SUAWAVE_CURRENCY';
+    public const TITLE = 'SUAWAVE_TITLE';
+    public const WALLET_TRON = 'SUAWAVE_WALLET_TRON';
+    public const WALLET_BSC = 'SUAWAVE_WALLET_BSC';
+    public const WALLET_ETH = 'SUAWAVE_WALLET_ETH';
     public const AWAITING_STATE = 'SUAWAVE_OS_AWAITING';
     public const SCHEMA = 'SUAWAVE_SCHEMA';
     public const TEST_MODE = 'SUAWAVE_TEST_MODE';
+    public const LIVE_KEY = 'SUAWAVE_PUBKEY';
+    public const TEST_KEY = 'SUAWAVE_TEST_PUBKEY';
+    public const LIVE_KEY_CANDIDATE = 'SUAWAVE_PUBKEY_CANDIDATE';
+    public const TEST_KEY_CANDIDATE = 'SUAWAVE_TEST_PUBKEY_CANDIDATE';
+    public const LIVE_API_URL = 'https://api.suawave.com';
     public const TEST_API_URL = 'https://testapi.suawave.com';
+    public const DEFAULT_TITLE = 'Pay with crypto';
+    public const LEGACY = ['SUAWAVE_API_URL', 'SUAWAVE_TICKER', 'SUAWAVE_PAYOUT', 'SUAWAVE_CURRENCY', 'SUAWAVE_PUBKEY_CHECKED', 'SUAWAVE_TEST_PUBKEY_CHECKED'];
+    public const LEGACY_ORIGIN = 'SUAWAVE_ORIGIN';
 
     public static function setting(string $name): string
     {
         $value = Configuration::get($name);
-        return is_string($value) && $value !== '' ? $value : ($name === self::API_URL ? 'https://api.suawave.com' : '');
+        return is_string($value) ? $value : '';
+    }
+
+    public static function title(): string
+    {
+        $title = trim(self::setting(self::TITLE));
+        return $title !== '' ? $title : self::DEFAULT_TITLE;
+    }
+
+    public static function walletSetting(string $network): string
+    {
+        return 'SUAWAVE_' . strtoupper(Networks::fieldFor($network));
+    }
+
+    public static function wallets(): array
+    {
+        $wallets = [];
+        foreach (array_keys(Networks::ALL) as $network) {
+            $wallets[Networks::fieldFor($network)] = trim(self::setting(self::walletSetting($network)));
+        }
+        return $wallets;
+    }
+
+    public static function coins(): array
+    {
+        return Networks::coins(self::wallets());
+    }
+
+    public static function payouts(): array
+    {
+        $wallets = self::wallets();
+        $payouts = [];
+        foreach (array_keys(Networks::coins($wallets)) as $ticker) {
+            $payouts[$ticker] = Networks::walletFor($wallets, $ticker);
+        }
+        return $payouts;
+    }
+
+    public static function migrateLegacy(): void
+    {
+        $db = new PrestashopConnection();
+        $names = implode(', ', array_map(static fn (string $name): string => "'" . $db->escape($name) . "'", LegacyMigration::names()));
+        $rows = $db->fetchRows('SELECT `name`, `value`, `id_shop_group`, `id_shop` FROM `' . _DB_PREFIX_ . 'configuration` WHERE `name` IN (' . $names . ')');
+        foreach (LegacyMigration::writes($rows, Shop::isFeatureActive()) as [$name, $value, $group, $shop]) {
+            if ($group === 0 && $shop === 0) {
+                Configuration::updateGlobalValue($name, $value);
+            } else {
+                Configuration::updateValue($name, $value, false, $group, $shop);
+            }
+        }
+        foreach (self::LEGACY as $name) {
+            Configuration::deleteByName($name);
+        }
     }
 
     public static function isConfigured(): bool
     {
-        foreach ([self::API_URL, self::TICKER, self::PAYOUT, self::ORIGIN, self::CURRENCY] as $name) {
-            if (self::setting($name) === '') {
-                return false;
-            }
-        }
-        return true;
+        return self::coins() !== [];
     }
 
     public static function isTestMode(): bool
@@ -44,17 +100,37 @@ final class PrestashopRuntime
 
     public static function apiBaseUrl(): string
     {
-        return self::isTestMode() ? self::TEST_API_URL : self::setting(self::API_URL);
+        return self::isTestMode() ? self::TEST_API_URL : self::LIVE_API_URL;
     }
 
     public static function keySetting(): string
     {
-        return self::isTestMode() ? PrestashopPublicKeyProvider::TEST_SETTING : PrestashopPublicKeyProvider::SETTING;
+        return self::isTestMode() ? self::TEST_KEY : self::LIVE_KEY;
     }
 
     public static function client(): GatewayClient
     {
         return new GatewayClient(self::apiBaseUrl(), new CurlTransport());
+    }
+
+    public static function keys(): CallbackKeys
+    {
+        $pem = self::keySetting();
+        $candidate = self::isTestMode() ? self::TEST_KEY_CANDIDATE : self::LIVE_KEY_CANDIDATE;
+        $slot = new RefreshSlot(new PrestashopConnection(), _DB_PREFIX_);
+        self::ensureSchema();
+        return new CallbackKeys(
+            self::client(),
+            self::isTestMode(),
+            static fn (): array => ['pem' => self::setting($pem), 'candidate' => self::setting($candidate)],
+            static function (array $state) use ($pem, $candidate): void {
+                Configuration::updateValue($pem, (string) ($state['pem'] ?? ''));
+                Configuration::updateValue($candidate, (string) ($state['candidate'] ?? ''));
+            },
+            static fn (string $name, int $now, int $window): bool => $slot->claim($name, $now, $window),
+            null,
+            static fn (string $name): ?int => $slot->claimedAt($name)
+        );
     }
 
     public static function store(): SqlPaymentStore
@@ -77,9 +153,19 @@ final class PrestashopRuntime
         Configuration::updateValue(self::SCHEMA, Schema::VERSION);
     }
 
+    public static function shopBaseUrl(): string
+    {
+        return Tools::getShopDomainSsl(true) . (defined('__PS_BASE_URI__') ? __PS_BASE_URI__ : '/');
+    }
+
+    public static function origin(): string
+    {
+        return ShopUrl::origin(self::shopBaseUrl());
+    }
+
     public static function callbackBaseUrl(): string
     {
-        return rtrim(self::setting(self::ORIGIN), '/') . '/index.php?fc=module&module=suawave&controller=callback';
+        return ShopUrl::base(self::shopBaseUrl()) . 'index.php?fc=module&module=suawave&controller=callback';
     }
 
     public static function zone(): DateTimeZone
@@ -106,8 +192,7 @@ final class PrestashopRuntime
         return new CheckoutService(
             self::client(),
             self::store(),
-            self::setting(self::TICKER),
-            self::setting(self::PAYOUT),
+            self::payouts(),
             self::callbackBaseUrl(),
             null,
             new PrestashopOrderGateway(),
@@ -124,13 +209,14 @@ final class PrestashopRuntime
     public static function processor(): CallbackProcessor
     {
         return new CallbackProcessor(
-            new PrestashopPublicKeyProvider(self::client(), self::keySetting()),
-            self::setting(self::ORIGIN),
+            self::keys(),
+            self::origin(),
             self::store(),
             new PrestashopOrderGateway(),
             new PrestashopFailureLog(),
             self::labels(),
-            self::isTestMode()
+            self::isTestMode(),
+            ShopUrl::signedOrigin(self::setting(self::LEGACY_ORIGIN))
         );
     }
 }

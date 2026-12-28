@@ -88,17 +88,25 @@ final class CallbackProcessor
             $this->orders->recordAfterPaid($orderId, $order->addressIn, $fields['txid_in'], $fields['value_coin']);
             return [CallbackResult::acknowledged(), $totals];
         }
-        $received = Money::add($totals->received, $fields['value_coin']);
-        $becomesPaid = Money::compare($received, $order->amount) >= 0;
+        $next = $totals->withDeposit($order->coin, $fields['value_coin'], $fields['txid_in']);
+        $latest = $order->latest();
+        $credit = $next->credit($latest->coin, $order->onlyCoin());
+        $covered = Money::compare($credit, $latest->amount) >= 0;
+        $becomesPaid = $covered && $order->payable();
         $this->orders->recordDeposit(
             $orderId,
             $order,
             $fields['txid_in'],
             is_string($fields['txid_out'] ?? null) ? $fields['txid_out'] : '',
             $fields['value_coin'],
-            $received,
+            $credit,
             $becomesPaid
         );
-        return [CallbackResult::acknowledged(), new Totals($received, [...$totals->txids, $fields['txid_in']], $becomesPaid)];
+        if ($order->coin !== $latest->coin) {
+            $this->orders->recordOtherCoin($orderId, $order, $latest, $fields['value_coin']);
+        } elseif ($covered && !$becomesPaid) {
+            $this->orders->recordQuoteMismatch($orderId, $latest, $credit);
+        }
+        return [CallbackResult::acknowledged(), $becomesPaid ? $next->paid() : $next];
     }
 }

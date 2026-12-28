@@ -8,32 +8,37 @@ use Suawave\CallbackProcessor;
 use Suawave\CallbackRequest;
 use Suawave\CheckoutService;
 use Suawave\CurlTransport;
-use Suawave\Decimal;
 use Suawave\GatewayClient;
 use Suawave\HttpTransport;
-use Suawave\InvalidPublicKey;
+use Suawave\KeyStorage;
+use Suawave\Networks;
+use Suawave\OpenCartKeyStorage;
 use Suawave\OpenCartOrderGateway;
+use Suawave\OpenCartSettings;
+use Suawave\ShopUrl;
 use Suawave\ExpiryNotifier;
 use Suawave\OpenCartPaymentStore;
 use Suawave\PaymentPage;
 use Suawave\PaymentStore;
 use Suawave\PaymentRecord;
-use Suawave\SignatureVerifier;
-use Suawave\TestMode;
 use Throwable;
 
 class Suawave extends \Opencart\System\Engine\Controller
 {
-    private const AMOUNT_PLACES = 2;
-
     public function index(): string
     {
         $this->load->language('extension/suawave/payment/suawave');
-        $this->sweepExpired();
+        if ($this->ensureSchema()) {
+            $this->sweepExpired();
+        }
         $data['confirm'] = $this->url->link('extension/suawave/payment/suawave.confirm', 'language=' . $this->config->get('config_language'));
         $data['status'] = $this->url->link('extension/suawave/payment/suawave.status', 'language=' . $this->config->get('config_language'));
         $data['success'] = $this->url->link('checkout/success', 'language=' . $this->config->get('config_language'));
-        $data['asset'] = (string) $this->config->get('payment_suawave_ticker');
+        $ticker = $this->settings()->tickerForOrder((string) ($this->session->data['payment_method']['code'] ?? ''), $this->previousTicker((int) ($this->session->data['order_id'] ?? 0)));
+        $data['coin'] = $ticker === '' ? '' : Networks::coinLabel($ticker);
+        $data['title'] = $this->settings()->title();
+        $this->load->model('extension/suawave/payment/suawave');
+        $data['logo'] = $this->model_extension_suawave_payment_suawave->logoUrl();
         $data['qr_script'] = 'extension/suawave/catalog/view/javascript/qrcode.js';
         return $this->load->view('extension/suawave/payment/suawave', $data);
     }
@@ -47,22 +52,31 @@ class Suawave extends \Opencart\System\Engine\Controller
         $method = (string) ($this->session->data['payment_method']['code'] ?? '');
         $this->load->model('extension/suawave/payment/suawave');
         $amounts = $orderId > 0 ? $this->model_extension_suawave_payment_suawave->getOrderAmounts($orderId) : null;
+        $ticker = '';
 
-        if ($amounts === null) {
+        if (!$this->ensureSchema()) {
+            $json['error'] = $this->language->get('error_gateway');
+        } elseif ($amounts === null) {
             $json['error'] = $this->language->get('error_order');
-        } elseif (!str_starts_with($method, 'suawave')) {
+        } elseif (!str_starts_with($method, 'suawave.')) {
             $json['error'] = $this->language->get('error_method');
-        } elseif ($amounts['currency_code'] !== (string) $this->config->get('payment_suawave_order_currency')) {
-            $json['error'] = $this->language->get('error_currency');
+        } else {
+            $previous = $this->previousTicker($orderId);
+            $ticker = $this->settings()->tickerForOrder($method, $previous);
+            if ($ticker === '' && $previous !== null) {
+                $json['error'] = sprintf($this->language->get('error_coin_removed'), Networks::coinLabel($previous));
+            } elseif ($ticker === '') {
+                $json['error'] = $this->language->get('error_coin');
+            }
         }
 
         if (!$json) {
             try {
-                $amount = Decimal::fromOrderTotal($amounts['total'], $amounts['currency_value'], self::AMOUNT_PLACES);
+                $quote = OpenCartOrderGateway::quoteFor($amounts);
                 $page = $this->paymentPage();
-                $record = $this->checkoutService()->begin(
+                $record = $this->checkoutService($ticker)->begin(
                     $orderId,
-                    $amount,
+                    $quote,
                     fn (PaymentRecord $attempt, bool $replaced) => $this->recordAttemptHistory($orderId, $attempt, $replaced, $page)
                 );
                 $json = $page->confirmPayload($record, time());
@@ -80,7 +94,7 @@ class Suawave extends \Opencart\System\Engine\Controller
     {
         $orderId = (int) ($this->session->data['order_id'] ?? 0);
         $record = null;
-        if ($orderId > 0) {
+        if ($orderId > 0 && $this->ensureSchema()) {
             $this->sweepExpired();
             $store = $this->paymentStore();
             $record = $store->findPaidByOrderId($orderId) ?? $store->findByOrderId($orderId);
@@ -96,38 +110,48 @@ class Suawave extends \Opencart\System\Engine\Controller
     public function callback(): void
     {
         $request = CallbackRequest::fromServer($_SERVER, (string) file_get_contents('php://input'));
+        if (!$this->ensureSchema()) {
+            $this->respond(503, 'schema_unavailable');
+            return;
+        }
+        $keys = $this->settings()->keys($this->httpTransport(), $this->keyStorage());
         try {
-            $verifier = new SignatureVerifier(TestMode::publicKey(
-                $this->testMode(),
-                (string) $this->config->get('payment_suawave_public_key'),
-                (string) $this->config->get('payment_suawave_test_public_key')
-            ));
-        } catch (InvalidPublicKey $failure) {
-            $this->log->write('suawave: ' . $failure->getMessage());
-            $this->respond(500, 'misconfigured');
+            $this->settings()->adoptLegacyKey($keys);
+            $keys->ensure();
+        } catch (Throwable $failure) {
+            $this->log->write('suawave: callback key unavailable: ' . $failure->getMessage());
+            $this->respond(503, 'no_public_key');
             return;
         }
         $this->load->model('checkout/order');
         $processor = new CallbackProcessor(
-            $verifier,
-            (string) $this->config->get('payment_suawave_external_origin'),
+            $keys,
+            ShopUrl::origin($this->shopUrl()),
             $this->paymentStore(),
-            new OpenCartOrderGateway(
-                $this->model_checkout_order,
-                (int) $this->config->get('payment_suawave_paid_status_id'),
-                $this->db,
-                DB_PREFIX,
-                (string) $this->config->get('payment_suawave_ticker'),
-                (string) $this->config->get('payment_suawave_order_currency'),
-                self::AMOUNT_PLACES
-            ),
-            $this->testMode()
+            $this->orderGateway(),
+            $this->testMode(),
+            rtrim($this->settings()->value('external_origin'), '/')
         );
         $outcome = $processor->process($request);
         if ($outcome->httpStatus !== 200) {
             $this->log->write('suawave: callback refused: ' . $outcome->reason);
         }
         $this->respond($outcome->httpStatus, $outcome->body);
+    }
+
+    private function previousTicker(int $orderId): ?string
+    {
+        if ($orderId <= 0) {
+            return null;
+        }
+        try {
+            $store = $this->paymentStore();
+            $record = $store->findPaidByOrderId($orderId) ?? $store->findByOrderId($orderId);
+        } catch (Throwable $failure) {
+            $this->log->write('suawave: ' . $failure->getMessage());
+            return null;
+        }
+        return $record?->ticker;
     }
 
     private function recordAttemptHistory(int $orderId, PaymentRecord $attempt, bool $replaced, PaymentPage $page): void
@@ -156,7 +180,7 @@ class Suawave extends \Opencart\System\Engine\Controller
     {
         $this->load->language('extension/suawave/payment/suawave');
         $texts = [];
-        foreach (['text_pay_before', 'text_closed'] as $key) {
+        foreach (['text_pay_before', 'text_closed', 'text_instruction', 'text_remaining', 'text_below_minimum', 'text_covered'] as $key) {
             $texts[$key] = $this->language->get($key);
         }
         $zone = (string) $this->config->get('config_timezone');
@@ -171,18 +195,9 @@ class Suawave extends \Opencart\System\Engine\Controller
     private function expiryNotifier(): ExpiryNotifier
     {
         $page = $this->paymentPage();
-        $this->load->model('checkout/order');
         return new ExpiryNotifier(
             $this->paymentStore(),
-            new OpenCartOrderGateway(
-                $this->model_checkout_order,
-                (int) $this->config->get('payment_suawave_paid_status_id'),
-                $this->db,
-                DB_PREFIX,
-                (string) $this->config->get('payment_suawave_ticker'),
-                (string) $this->config->get('payment_suawave_order_currency'),
-                self::AMOUNT_PLACES
-            ),
+            $this->orderGateway(),
             fn (PaymentRecord $record): string => $page->closedText($record)
         );
     }
@@ -205,7 +220,39 @@ class Suawave extends \Opencart\System\Engine\Controller
 
     private function testMode(): bool
     {
-        return TestMode::enabled($this->config->get('payment_suawave_test_mode'));
+        return $this->settings()->testMode();
+    }
+
+    private function settings(): OpenCartSettings
+    {
+        return OpenCartSettings::fromConfig($this->config);
+    }
+
+    private function orderGateway(): OpenCartOrderGateway
+    {
+        $this->load->model('checkout/order');
+        return new OpenCartOrderGateway(
+            $this->model_checkout_order,
+            (int) $this->config->get('payment_suawave_paid_status_id'),
+            $this->db,
+            DB_PREFIX
+        );
+    }
+
+    protected function ensureSchema(): bool
+    {
+        $this->load->model('extension/suawave/payment/suawave');
+        return $this->model_extension_suawave_payment_suawave->ensureSchema();
+    }
+
+    protected function shopUrl(): string
+    {
+        return (string) ($this->config->get('config_url') ?: (defined('HTTP_SERVER') ? HTTP_SERVER : ''));
+    }
+
+    protected function keyStorage(): KeyStorage
+    {
+        return new OpenCartKeyStorage($this->db, DB_PREFIX);
     }
 
     protected function paymentStore(): PaymentStore
@@ -218,16 +265,14 @@ class Suawave extends \Opencart\System\Engine\Controller
         return new CurlTransport();
     }
 
-    private function checkoutService(): CheckoutService
+    private function checkoutService(string $ticker): CheckoutService
     {
-        $callbackBase = rtrim((string) $this->config->get('payment_suawave_external_origin'), '/')
-            . '/index.php?route=extension/suawave/payment/suawave.callback';
         return new CheckoutService(
-            new GatewayClient(TestMode::baseUrl($this->testMode(), (string) $this->config->get('payment_suawave_base_url')), $this->httpTransport()),
+            new GatewayClient($this->settings()->baseUrl(), $this->httpTransport()),
             $this->paymentStore(),
-            (string) $this->config->get('payment_suawave_ticker'),
-            (string) $this->config->get('payment_suawave_payout_address'),
-            $callbackBase
+            $ticker,
+            $this->settings()->walletFor($ticker),
+            ShopUrl::base($this->shopUrl()) . OpenCartSettings::CALLBACK_ROUTE
         );
     }
 }

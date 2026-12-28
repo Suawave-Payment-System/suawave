@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 $lines = $block->getSpecificInformation();
 ?>
-<?= $escaper->escapeHtml($block->getMethod()->getTitle()) ?>
+<div class="suawave-payment-info">
+    <img src="<?= $escaper->escapeUrl($block->getViewFileUrl('Suawave_Payment::images/suawave-logo.png')) ?>"
+         alt="Suawave" height="20" style="height:20px;width:auto;vertical-align:middle;"/>
+    <?= $escaper->escapeHtml($block->getMethod()->getTitle()) ?>
+</div>
 <?php if ($lines): ?>
 <table class="data-table admin__table-secondary">
     <tbody>

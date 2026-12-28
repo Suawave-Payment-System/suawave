@@ -64,6 +64,30 @@ final class CallbackFlowTest extends TestCase
         return $this->handler->handle('POST', '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE, $body, 'application/json', $this->sign($body));
     }
 
+    public function testGetCallbackSignedForTheAttemptsStoredOriginVerifiesAfterTheShopUrlChanged(): void
+    {
+        $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-0000000000a1', 'txa', '100.000000');
+        $uri = '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE . '&' . http_build_query($fields, '', '&', PHP_QUERY_RFC3986);
+        $signature = $this->sign('https://old-shop.example' . $uri);
+        $this->assertSame(401, $this->handler->handle('GET', $uri, '', '', $signature)->status);
+        $this->assertSame([], $this->orders->paidCalls);
+
+        $this->orders->origins['1001:' . self::NONCE] = ['https://old-shop.example/'];
+        $handler = new CallbackHandler($this->publicPem, self::ORIGIN, new CallbackProcessor($this->orders, new WpLedger($this->db), new WpOrderLock($this->db)), false, null, fn (array $query): array => $this->orders->callbackOrigins((string) $query['order'], (string) $query['nonce']));
+        $this->assertSame(200, $handler->handle('GET', $uri, '', '', $signature)->status);
+        $this->assertSame(['1001'], $this->orders->paidCalls);
+    }
+
+    public function testStoredOriginOfAnotherAttemptDoesNotHelpAForgedOrigin(): void
+    {
+        $this->orders->origins['1001:' . self::NONCE] = ['https://old-shop.example'];
+        $handler = new CallbackHandler($this->publicPem, self::ORIGIN, new CallbackProcessor($this->orders, new WpLedger($this->db), new WpOrderLock($this->db)), false, null, fn (array $query): array => $this->orders->callbackOrigins((string) $query['order'], (string) $query['nonce']));
+        $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-0000000000a2', 'txb', '100.000000');
+        $uri = '/?suawave_callback=1&src=woo&order=1001&nonce=' . self::NONCE . '&' . http_build_query($fields, '', '&', PHP_QUERY_RFC3986);
+        $this->assertSame(401, $handler->handle('GET', $uri, '', '', $this->sign('https://attacker.example' . $uri))->status);
+        $this->assertSame(200, $handler->handle('GET', $uri, '', '', $this->sign(self::ORIGIN . $uri))->status);
+    }
+
     public function testConfirmedFullAmountMarksOrderPaidOnce(): void
     {
         $result = $this->deliverGet($this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000001', 'tx1', '100.000000'));

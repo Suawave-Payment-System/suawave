@@ -6,8 +6,11 @@ if (!defined('_PS_VERSION_')) {
     exit;
 }
 
+use Suawave\CoinUnavailable;
 use Suawave\GatewayException;
+use Suawave\PrestashopOrderGateway;
 use Suawave\PrestashopRuntime;
+use Suawave\Quote;
 
 class SuawaveValidationModuleFrontController extends ModuleFrontController
 {
@@ -30,9 +33,7 @@ class SuawaveValidationModuleFrontController extends ModuleFrontController
         }
         $currency = new Currency((int) $cart->id_currency);
         $customer = new Customer((int) $cart->id_customer);
-        if (!Validate::isLoadedObject($customer)
-            || $currency->iso_code !== PrestashopRuntime::setting(PrestashopRuntime::CURRENCY)
-        ) {
+        if (!Validate::isLoadedObject($customer)) {
             Tools::redirect($this->context->link->getPageLink('order', true, null, ['step' => 1]));
         }
         $existing = (int) Order::getIdByCartId((int) $cart->id);
@@ -41,11 +42,14 @@ class SuawaveValidationModuleFrontController extends ModuleFrontController
             return;
         }
 
+        $ticker = $this->chosenCoin();
+        if ($ticker === '') {
+            Tools::redirect($this->context->link->getPageLink('order', true, null, ['step' => 3]));
+        }
         $total = $cart->getOrderTotal(true, Cart::BOTH);
-        $amount = number_format($total, $this->context->getComputingPrecision(), '.', '');
 
         try {
-            $record = PrestashopRuntime::checkout()->begin((int) $cart->id, $amount);
+            $record = PrestashopRuntime::checkout()->begin((int) $cart->id, $ticker, Quote::fromAmount((float) $total, (int) $currency->precision, (string) $currency->iso_code));
         } catch (GatewayException $failure) {
             PrestaShopLogger::addLog('suawave: ' . $failure->getMessage(), 3);
             $this->errors[] = $this->trans('The crypto payment could not be started. Please try again or choose another payment method.', [], 'Modules.Suawave.Shop');
@@ -69,6 +73,16 @@ class SuawaveValidationModuleFrontController extends ModuleFrontController
         Tools::redirect($this->confirmationLink((int) $cart->id, (int) $this->module->currentOrder, (string) $customer->secure_key));
     }
 
+    private function chosenCoin(): string
+    {
+        $coins = PrestashopRuntime::coins();
+        $chosen = (string) Tools::getValue('coin');
+        if (isset($coins[$chosen])) {
+            return $chosen;
+        }
+        return count($coins) === 1 ? (string) array_key_first($coins) : '';
+    }
+
     private function resumeOrder(Order $order, string $key): void
     {
         if (!Validate::isLoadedObject($order)
@@ -83,10 +97,19 @@ class SuawaveValidationModuleFrontController extends ModuleFrontController
             Tools::redirect($link);
         }
         try {
-            $record = PrestashopRuntime::checkout()->resume((int) $order->id_cart);
+            $quote = PrestashopOrderGateway::quoteOf($order);
+            if ($quote === null) {
+                throw new GatewayException('the total of order ' . (int) $order->id . ' cannot be quoted');
+            }
+            $record = PrestashopRuntime::checkout()->resume((int) $order->id_cart, $quote);
             if ($record !== null && $record->orderId !== (int) $order->id) {
                 PrestashopRuntime::checkout()->attachOrder($record, (int) $order->id);
             }
+        } catch (CoinUnavailable $failure) {
+            PrestaShopLogger::addLog('suawave: order ' . (int) $order->id . ' cannot be renewed: ' . $failure->getMessage(), 3);
+            $this->errors[] = $this->trans('The coin chosen for this order is no longer accepted by the shop, so a new payment address cannot be created. Please contact the shop.', [], 'Modules.Suawave.Shop');
+            $this->redirectWithNotifications($link);
+            return;
         } catch (GatewayException $failure) {
             PrestaShopLogger::addLog('suawave: ' . $failure->getMessage(), 3);
             $this->errors[] = $this->trans('A new payment address could not be created. Please try again later or contact the shop.', [], 'Modules.Suawave.Shop');

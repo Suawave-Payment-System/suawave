@@ -27,7 +27,7 @@ $timeout = (int) ($arguments[4] ?? 300);
 $testMode = ($arguments[5] ?? '0') === '1';
 
 $client = new GatewayClient($baseUrl, new CurlTransport());
-$publicKey = $client->publicKey();
+$publicKey = $client->publicKey($testMode);
 
 $reference = 'mock' . bin2hex(random_bytes(4));
 $nonce = bin2hex(random_bytes(16));
@@ -36,20 +36,34 @@ $callback = $origin . '/suawave/callback/index?' . http_build_query(['order' => 
 $created = $client->createAddress($ticker, $payoutAddress, $callback);
 $expectedAmount = $created['minimum_transaction_coin'];
 
-$keys = new class ($publicKey, $client) implements PublicKeyProviderInterface {
-    public function __construct(private string $key, private GatewayClient $client)
+$keys = new class ($publicKey, $client, $testMode) implements PublicKeyProviderInterface {
+    private string $candidate = '';
+
+    public function __construct(private string $key, private GatewayClient $client, private bool $testMode)
     {
     }
 
-    public function current(): string
+    public function pinned(): string
     {
         return $this->key;
     }
 
-    public function refresh(): string
+    public function candidate(): string
     {
-        $this->key = $this->client->publicKey();
-        return $this->key;
+        return $this->candidate;
+    }
+
+    public function refetch(): string
+    {
+        $fresh = $this->client->publicKey($this->testMode);
+        $this->candidate = $fresh === $this->key ? '' : $fresh;
+        return $this->candidate;
+    }
+
+    public function promote(string $pem): void
+    {
+        $this->key = $pem;
+        $this->candidate = '';
     }
 };
 
@@ -67,7 +81,7 @@ $ledger = new class ($reference, $nonce, $created['address_in'], $ticker, $expec
         return $orderReference === $this->payment->orderReference ? $this->payment : null;
     }
 
-    public function applyDeposit(string $orderReference, string $eventUuid, string $depositTransaction, string $depositAmount, string $newReceivedTotal, bool $fullyPaid, ?int $previousAttempt = null): void
+    public function applyDeposit(string $orderReference, string $eventUuid, string $depositTransaction, string $depositAmount, string $newReceivedTotal, bool $fullyPaid, ?int $previousAttempt = null, bool $quoteChanged = false): void
     {
         $this->applied++;
         $this->payment = new ExpectedPayment(

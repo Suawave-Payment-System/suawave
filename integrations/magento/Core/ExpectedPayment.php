@@ -17,6 +17,9 @@ class ExpectedPayment
     public const EXPIRY_NOTED = 'suawave_expiry_noted';
     public const PREVIOUS = 'suawave_previous_attempts';
     public const PAID_BY = 'suawave_paid_by';
+    public const CALLBACK_URL = 'suawave_callback_url';
+    public const FIAT_AMOUNT = 'suawave_fiat_amount';
+    public const FIAT_CURRENCY = 'suawave_fiat_currency';
 
     public function __construct(
         public readonly string $orderReference,
@@ -29,11 +32,20 @@ class ExpectedPayment
         public readonly ?int $expiresAt = null,
         public readonly bool $expiryNoted = false,
         public readonly array $previous = [],
-        public readonly ?string $minimum = null
+        public readonly ?string $minimum = null,
+        public readonly string $callbackUrl = '',
+        public readonly array $quote = [],
+        public readonly array $orderTotal = [],
+        public readonly ?int $storeId = null
     ) {
     }
 
-    public static function fromInfo(string $orderReference, array $info): ?self
+    public static function fromInfo(
+        string $orderReference,
+        array $info,
+        array $orderTotal = [],
+        ?int $storeId = null
+    ): ?self
     {
         foreach ([self::NONCE, self::ADDRESS, self::TICKER, self::EXPECTED, self::RECEIVED] as $field) {
             if (!isset($info[$field]) || !is_string($info[$field])) {
@@ -65,8 +77,63 @@ class ExpectedPayment
             PaymentWindow::fromStored($info[self::EXPIRES_AT] ?? null),
             ($info[self::EXPIRY_NOTED] ?? '') === $info[self::NONCE],
             $previous,
-            isset($info[self::MINIMUM]) && is_string($info[self::MINIMUM]) && Decimal::isValid($info[self::MINIMUM]) ? $info[self::MINIMUM] : null
+            self::validMinimum($info),
+            is_string($info[self::CALLBACK_URL] ?? null) ? $info[self::CALLBACK_URL] : '',
+            self::quoteOf((string) ($info[self::FIAT_AMOUNT] ?? ''), (string) ($info[self::FIAT_CURRENCY] ?? '')),
+            self::quoteOf((string) ($orderTotal['amount'] ?? ''), (string) ($orderTotal['currency'] ?? '')),
+            $storeId
         );
+    }
+
+    public function callbackUrlFor(string $nonce): ?string
+    {
+        if ($nonce === '') {
+            return null;
+        }
+        if ($this->nonce !== '' && hash_equals($this->nonce, $nonce)) {
+            return $this->callbackUrl;
+        }
+        foreach ($this->previous as $attempt) {
+            if ($attempt['nonce'] !== '' && hash_equals($attempt['nonce'], $nonce)) {
+                return is_string($attempt['callback_url'] ?? null) ? $attempt['callback_url'] : '';
+            }
+        }
+        return null;
+    }
+
+    public function quoteMatchesOrder(?int $previousAttempt = null): bool
+    {
+        $quote = $this->quoteFor($previousAttempt);
+        if ($quote === [] || $this->orderTotal === []) {
+            return true;
+        }
+        return strtoupper($quote['currency']) === strtoupper((string) $this->orderTotal['currency'])
+            && Decimal::compare($quote['amount'], $this->orderTotal['amount']) === 0;
+    }
+
+    public function quoteFor(?int $previousAttempt = null): array
+    {
+        return $previousAttempt === null
+            ? $this->quote
+            : self::quoteOf(
+                (string) ($this->previous[$previousAttempt]['fiat_amount'] ?? ''),
+                (string) ($this->previous[$previousAttempt]['fiat_currency'] ?? '')
+            );
+    }
+
+    private static function quoteOf(string $amount, string $currency): array
+    {
+        $currency = strtoupper(trim($currency));
+        if (!Decimal::isValid($amount) || preg_match('/^[A-Z]{3}$/D', $currency) !== 1) {
+            return [];
+        }
+        return ['amount' => $amount, 'currency' => $currency];
+    }
+
+    private static function validMinimum(array $info): ?string
+    {
+        $minimum = $info[self::MINIMUM] ?? null;
+        return is_string($minimum) && Decimal::isValid($minimum) ? $minimum : null;
     }
 
     public static function attemptInfo(array $opened): array
@@ -78,6 +145,9 @@ class ExpectedPayment
             self::EXPECTED => $opened['expected'],
             self::MINIMUM => $opened['minimum'] ?? '',
             self::EXPIRES_AT => $opened['expires_at'],
+            self::CALLBACK_URL => (string) ($opened['callback_url'] ?? ''),
+            self::FIAT_AMOUNT => (string) ($opened['fiat_amount'] ?? ''),
+            self::FIAT_CURRENCY => (string) ($opened['fiat_currency'] ?? ''),
             self::RECEIVED => '0',
             self::PAID => '0',
         ];
@@ -93,6 +163,9 @@ class ExpectedPayment
             'expected' => (string) ($info[self::EXPECTED] ?? ''),
             'received' => (string) ($info[self::RECEIVED] ?? '0'),
             'expires_at' => (string) ($info[self::EXPIRES_AT] ?? ''),
+            'callback_url' => (string) ($info[self::CALLBACK_URL] ?? ''),
+            'fiat_amount' => (string) ($info[self::FIAT_AMOUNT] ?? ''),
+            'fiat_currency' => (string) ($info[self::FIAT_CURRENCY] ?? ''),
         ];
         return [self::PREVIOUS => $previous] + self::attemptInfo($opened);
     }

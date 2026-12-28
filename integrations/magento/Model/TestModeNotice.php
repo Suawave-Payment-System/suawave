@@ -26,7 +26,7 @@ class TestModeNotice implements MessageInterface
     public function getText()
     {
         return (string) __(
-            'Suawave test mode is on: checkout uses %1 with mock chains and no real money, and live payments are refused. Turn it off under Stores > Configuration > Sales > Payment Methods > Suawave payments before taking real payments.',
+            'Suawave test mode is on: checkout uses %1 with test coins and no real money, and live payments are refused. Turn it off under Stores > Configuration > Sales > Payment Methods > Suawave payments before taking real payments.',
             Config::TEST_BASE_URL
         );
     }

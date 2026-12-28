@@ -4,9 +4,9 @@
     "tagline": "Stablecoin payments for online stores",
     "short": "Accept stablecoin payments such as USDT through the Suawave API. An order is paid only after a signed callback verifies.",
     "long": [
-      "Suawave adds a stablecoin payment method to your store. At checkout the integration asks the Suawave API for a deposit address and shows the customer the exact amount, the address and a QR code.",
-      "The order is marked paid only when the API sends a callback whose RSA signature verifies against the public key you configured. A pending callback never pays an order.",
-      "The payout address is your own wallet. Every deposit is forwarded there. The integration uses the public API, so it needs no account and no API key."
+      "Suawave adds a stablecoin payment method to your store. At checkout the customer picks USDT or USDC on TRON, BNB Smart Chain or Ethereum, and the integration asks the Suawave API for a deposit address and shows the exact amount, the address and a QR code.",
+      "The order is marked paid only when the API sends a callback whose RSA signature verifies against the Suawave signing key, which the integration fetches and renews by itself. A pending callback never pays an order.",
+      "You paste your own wallet address, and every deposit is forwarded there. That is the only setting: the integration uses the public API, so it needs no account, no API key and no key to copy."
     ],
     "features": [
       "Shows the deposit address, the amount, the network, the minimum deposit and a QR code to the customer.",
@@ -22,8 +22,8 @@
         "a": "No. The integration uses the public Suawave API, which needs no registration and no key."
       },
       {
-        "q": "Where do I get the callback public key?",
-        "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings as shown. The `\\n` sequences and the surrounding quotes are accepted."
+        "q": "Do I need to copy a public key or a gateway URL?",
+        "a": "No. The integration fetches the Suawave signing key by itself, keeps it, and renews it when Suawave rotates it. You only enter your wallet address."
       },
       {
         "q": "Can a customer pay less than the order total?",
@@ -31,7 +31,7 @@
       },
       {
         "q": "Which tokens and networks are supported?",
-        "a": "You choose the asset and chain in the settings, for example `trc20/usdt` on TRON, `bep20/usdt` on BNB Smart Chain or `erc20/usdt` on Ethereum. Use only tickers enabled by your gateway; see the Suawave ticker documentation."
+        "a": "USDT on TRON (TRC20), and USDT and USDC on BNB Smart Chain (BEP20) and Ethereum (ERC20). Enter a wallet for each network you want to accept; with more than one coin the customer picks one at checkout."
       }
     ],
     "tags": [
@@ -59,17 +59,20 @@
       "title": "Suawave Payments",
       "short": "Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.",
       "long": [
-        "Suawave Payments is a crypto payment gateway plugin for WooCommerce. Your customer pays in USDT or USDC, and the payment is forwarded to your own wallet, minus fees. There is no registration, no account and no API key: you enter your wallet address, choose a token and network, and paste one public key.",
-        "The order is marked paid only when the API sends a callback whose RSA signature verifies. A pending callback never pays an order."
+        "Suawave Payments is a crypto payment gateway plugin for WooCommerce. Your customer pays in USDT or USDC, and each payment is forwarded straight to your own wallet, minus fees. There is no registration, no account and no API key: install the plugin, paste your wallet address, and you are done.",
+        "Everything else is automatic: the plugin talks to the Suawave API, builds the callback address of your shop, converts the order total when your store does not sell in USD, and downloads the Suawave signing key by itself. The order is marked paid only when Suawave sends a callback whose RSA signature verifies. A pending callback never pays an order."
       ],
       "features": [
+        "One setting: your wallet address. Fill the TRON wallet for USDT TRC20, the BNB Smart Chain wallet for USDT and USDC BEP20, the Ethereum wallet for USDT and USDC ERC20, or several of them.",
+        "When you accept more than one coin, the customer picks the coin at checkout (classic and block checkout).",
         "Shows the deposit address, the amount, the network and the minimum deposit on the thank-you page and in the order email, and a QR code on the thank-you page.",
-        "Verifies every callback with the API public key (RSA-SHA256) before reading it.",
+        "The order screen shows the coin, the amount to pay, the deposit address and the deadline while the order waits for payment.",
+        "Verifies every callback with the Suawave signing key (RSA-SHA256) before reading it. The key is fetched and cached automatically and renews itself if Suawave rotates it.",
         "Ignores repeated deliveries of the same callback.",
         "Keeps the order on hold after a partial payment and adds a later deposit to the running total.",
         "Calculates amounts as exact decimal strings, never as floating point numbers.",
         "Works with WooCommerce 8 or newer and declares compatibility with HPOS (custom order tables).",
-        "Test mode against the Suawave test environment (mock chains, no real money) with its own callback public key.",
+        "Test mode against the Suawave test environment (mock chains, no real money).",
         "Has no bundled third-party code and no runtime dependencies."
       ],
       "faq": [
@@ -79,7 +82,15 @@
         },
         {
           "q": "Which tokens and networks are supported?",
-          "a": "USDT on TRON (TRC20), BNB Smart Chain (BEP20) and Ethereum (ERC20), and USDC on BNB Smart Chain and Ethereum. Enter the ticker in the \"Asset and chain\" setting, for example `trc20/usdt`."
+          "a": "USDT on TRON (TRC20), BNB Smart Chain (BEP20) and Ethereum (ERC20), and USDC on BNB Smart Chain and Ethereum. Paste a wallet for each network you want to accept; every coin of that network is then offered at checkout."
+        },
+        {
+          "q": "My store does not sell in USD. Does it still work?",
+          "a": "Yes. A USD store charges the order total 1:1 in the stablecoin. For any other store currency the plugin converts the order total with the Suawave rate when the order is placed."
+        },
+        {
+          "q": "I used version 1.0. Do I need to change anything?",
+          "a": "No. After the update your payout address moves into the wallet field of its network, and the old API URL, public key and price fields are no longer needed. The plugin fetches the signing key by itself."
         },
         {
           "q": "What does it cost?",
@@ -90,12 +101,12 @@
           "a": "24 hours from the moment the deposit address is created. The order page shows the deadline. A payment sent after it is held and does not mark the order paid."
         },
         {
-          "q": "Where do I get the callback public key?",
-          "a": "Run `curl https://api.suawave.com/pubkey/` once and paste the `pubkey` value in the settings as shown. The `\\n` sequences and the surrounding quotes are accepted."
+          "q": "What do I have to set up?",
+          "a": "Only your wallet address. The plugin uses the Suawave API at `https://api.suawave.com`, builds the callback address from your WordPress address, and downloads the Suawave signing key from `https://api.suawave.com/pubkey/` by itself. If your server cannot reach Suawave, the settings page says so and the payment method stays hidden at checkout until it can."
         },
         {
           "q": "How do I test without real money?",
-          "a": "Tick \"Test mode\" and paste the `pubkey` field of `https://testapi.suawave.com/pubkey/` into \"Test callback public key\". The plugin then uses `https://testapi.suawave.com` (mock chains), accepts only test callbacks (`livemode=0`) and marks each new order with a \"Suawave test-mode order\" note. A test deposit is made with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>`. With test mode off, test callbacks are refused and never mark an order paid."
+          "a": "Tick \"Test mode\" and save. The plugin then uses `https://testapi.suawave.com` (mock chains) with its own signing key, accepts only test callbacks (`livemode=0`) and marks each new order with a \"Suawave test-mode order\" note. A test deposit is made with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>`. With test mode off, test callbacks are refused and never mark an order paid."
         },
         {
           "q": "Can a customer pay less than the order total?",
@@ -118,6 +129,29 @@
         "woocommerce"
       ],
       "changelog": [
+        {
+          "version": "1.1.1",
+          "notes": [
+            "A 0x wallet address in mixed upper and lower case must carry a valid EIP-55 checksum, the same check the gateway applies; a saved address that fails it is reported on the settings page.",
+            "An order whose total or currency changed after its payment was quoted is no longer marked paid by a deposit for the old quote: the deposit is recorded, the order stays on hold with a note, and paying again quotes the current total.",
+            "A waiting order keeps the callback address it was created with, so a later change of the shop URL, or an external origin set in 1.0.x, no longer makes its callbacks fail.",
+            "Paying an order again keeps its coin; if the shop no longer has a wallet for that coin, the customer sees a clear message and the order is never switched to another coin.",
+            "The settings page no longer fetches the signing key on every load; it keeps the 5-minute retry window and says when the next try is."
+          ],
+          "upgrade_notice": "Mixed-case wallet addresses are checked with EIP-55, an order changed after its payment quote is no longer marked paid by the old quote, and waiting orders keep their callback address."
+        },
+        {
+          "version": "1.1.0",
+          "notes": [
+            "The wallet address is the only setting: one field per network (TRON, BNB Smart Chain, Ethereum), each checked for the right address format.",
+            "With more than one coin the customer picks the coin at checkout, in the classic and the block checkout.",
+            "The Suawave signing key is fetched and cached automatically and renews itself after a key rotation. The API URL, public key, site origin and price fields are gone.",
+            "A USD store charges 1:1, other store currencies are converted with the Suawave rate.",
+            "Suawave logo in the payments list and at checkout, a Settings link in the plugins list, and a payment box on the order screen.",
+            "Settings from 1.0.x carry over: the payout address moves into the wallet field of its network."
+          ],
+          "upgrade_notice": "Setup is now one field: your wallet address. The signing key is fetched automatically, and your current payout address carries over."
+        },
         {
           "version": "1.0.1",
           "notes": [
@@ -146,18 +180,29 @@
         "USDC on Ethereum: `erc20/usdc`"
       ],
       "screenshots": [
-        "The payment method at checkout.",
+        "The payment method with the coin choice at checkout.",
         "The amount, deposit address, network, deadline and QR code after the order is placed.",
-        "The plugin settings: token and network, and your payout address.",
-        "The plugin settings: callback public key and test mode."
+        "The plugin settings: your wallet addresses, title, description and test mode.",
+        "The payment box on the order screen while the order waits for payment."
       ],
-      "networks_note": "The shop offers one token and network at a time, and you can change it in the settings. Fees and minimum payments depend on the network: [see the fees](https://suawave.com/docs/fees.html)."
+      "networks_note": "The shop offers every coin of each network you paste a wallet for, and the customer chooses one at checkout. Fees and minimum payments depend on the network: [see the fees](https://suawave.com/docs/fees.html)."
     },
     "woocommerce_composer": {
       "description": "WooCommerce and WordPress stablecoin payment plugin with RSA-signed callbacks."
     },
     "magento": {
       "changelog": [
+        {
+          "version": "1.1.0",
+          "notes": [
+            "Settings ask only for your wallet addresses (TRON, BNB Smart Chain, Ethereum), a title and test mode; addresses are checked when you save.",
+            "The customer picks the coin at checkout: USDT TRC20, USDT and USDC BEP20, USDT and USDC ERC20.",
+            "The signing key is fetched automatically and renewed by itself when Suawave rotates it; the gateway and callback addresses are set by themselves.",
+            "USD orders are charged 1:1; other currencies are converted with the Suawave rate.",
+            "The Suawave logo is shown at checkout and in the admin, and the admin order page shows coin, amount, deposit address and deadline while the order waits.",
+            "Updating from 1.0.x moves your payout address into the matching wallet field."
+          ]
+        },
         {
           "version": "1.0.2",
           "notes": [
@@ -180,11 +225,11 @@
         }
       ],
       "title": "Suawave Payments",
-      "short": "Accept stablecoin payments such as USDT in Magento 2. An order is paid only after a signed callback verifies.",
+      "short": "Accept USDT and USDC payments in Magento 2, straight to your own wallet. Enter your wallet address, nothing else to set up.",
       "long": [
-        "Suawave Payments adds a stablecoin payment method to checkout. The customer places the order and sees the amount, a deposit address and a QR code on the success page. The customer then sends the payment from any wallet.",
-        "The order is invoiced and moves to `processing` only after the Suawave API sends a signed, confirmed callback that the module has verified.",
-        "The module uses the public Suawave API. No account, API key or shared secret is needed."
+        "Suawave Payments adds a stablecoin payment method to checkout. The customer picks USDT or USDC on TRON, BNB Smart Chain or Ethereum, places the order and sees the amount, a deposit address and a QR code on the success page, then sends the payment from any wallet.",
+        "The order is invoiced and moves to `processing` only after the Suawave API sends a signed, confirmed callback that the module has verified with the signing key it fetches by itself.",
+        "You only paste your wallet address. The module uses the public Suawave API: no account, API key, shared secret or gateway setting is needed."
       ],
       "tags": [
         "payment",
@@ -195,7 +240,7 @@
     },
     "prestashop": {
       "title": "Suawave",
-      "short": "Accept stablecoin payments such as USDT in PrestaShop. An order is paid only after a signed callback verifies.",
+      "short": "Accept USDT and USDC payments straight to your own wallet. Enter your wallet address, nothing else to set up.",
       "tags": [
         "payment",
         "crypto",
@@ -203,6 +248,22 @@
         "usdt"
       ],
       "changelog": [
+        {
+          "version": "1.1.0",
+          "notes": [
+            "Settings ask only for your wallet addresses (TRON, BNB Smart Chain, Ethereum), a title and test mode.",
+            "The customer picks the coin at checkout: USDT TRC20, USDT and USDC BEP20, USDT and USDC ERC20.",
+            "The signing key is fetched automatically and renewed by itself when Suawave rotates it.",
+            "Carts in other currencies than USD are converted with the Suawave rate.",
+            "The admin order page shows the Suawave payment: coin, amount, deposit address and deadline.",
+            "BNB Smart Chain and Ethereum wallet addresses are refused when their mixed upper and lower case does not match the EIP-55 checksum.",
+            "A payment for an order whose total or currency changed after checkout no longer marks it paid: the deposit is recorded with a note, and a renewed payment uses the new total.",
+            "A payment keeps verifying against the shop address it was created with, so a changed shop domain or a payment started under 1.0.x is still confirmed.",
+            "Renewing an order's payment keeps its coin; if that coin's wallet was removed, the customer is told to contact the shop instead of getting another coin.",
+            "Updating from 1.0.x in a multistore keeps each shop's payout address.",
+            "The signing key is fetched at most once every 5 minutes, also when the settings are saved again; the settings page shows when the next try is."
+          ]
+        },
         {
           "version": "1.0.1",
           "notes": [
@@ -220,7 +281,7 @@
     },
     "opencart": {
       "title": "Suawave",
-      "short": "Accept stablecoin payments such as USDT in OpenCart. An order is paid only after a signed callback verifies.",
+      "short": "Accept USDT and USDC payments straight to your own wallet. Enter your wallet address, nothing else to set up.",
       "tags": [
         "payment",
         "crypto",
@@ -228,6 +289,22 @@
         "usdt"
       ],
       "changelog": [
+        {
+          "version": "1.1.0",
+          "notes": [
+            "Settings ask only for your wallet addresses (TRON, BNB Smart Chain, Ethereum), a title, test mode and status.",
+            "The customer picks the coin at checkout: USDT TRC20, USDT and USDC BEP20, USDT and USDC ERC20.",
+            "The signing key is fetched automatically and renewed by itself when Suawave rotates it.",
+            "Orders in other currencies than USD are converted with the Suawave rate.",
+            "The admin order page has a Suawave tab: coin, amount, deposit address and deadline.",
+            "A mixed-case 0x wallet address must match its EIP-55 checksum; all lowercase or all uppercase is accepted.",
+            "Updating from 1.0.x by copying the files no longer breaks the settings page, checkout or callbacks: the new tables are created before they are read.",
+            "Amounts use the decimal places of the order currency (for example 3 for KWD, 0 for JPY) in the quote and in the callback check.",
+            "Callbacks are checked against the shop address stored with each payment attempt, so attempts from 1.0.x and shops that change their URL keep getting paid.",
+            "A renewed payment keeps the order's coin; if its wallet was removed the customer sees a clear message instead of another coin.",
+            "Saving the settings fetches the signing key at most once per 5 minutes and says when the next try comes."
+          ]
+        },
         {
           "version": "1.0.1",
           "notes": [

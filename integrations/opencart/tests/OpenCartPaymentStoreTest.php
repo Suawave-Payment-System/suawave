@@ -28,6 +28,28 @@ final class OpenCartPaymentStoreTest extends TestCase
         $this->assertSame(['START', 'SELECT FOR UPDATE', 'INSERT', 'INSERT', 'COMMIT'], $kinds);
     }
 
+    public function testTheCallbackOriginIsStoredAndReadBackAndALegacyRowHasNone(): void
+    {
+        $db = new FakeDb();
+        $row = [
+            'order_id' => '7', 'nonce' => 'n', 'ticker' => 'trc20/usdt', 'address_in' => 'TAddr',
+            'payout_address' => 'TOut', 'amount' => '12.00', 'minimum' => '10', 'received' => '0', 'status' => 'awaiting',
+        ];
+        $db->rows['SELECT'] = $row;
+        $store = new OpenCartPaymentStore($db, 'oc_');
+
+        $this->assertSame('', $store->findByAddressIn('TAddr')->callbackOrigin);
+        $db->rows['SELECT'] = $row + ['callback_origin' => 'https://old.example:8443'];
+        $record = $store->findByAddressIn('TAddr');
+        $this->assertSame('https://old.example:8443', $record->callbackOrigin);
+        $this->assertSame('https://old.example:8443', $record->with('1.00', 'detected')->callbackOrigin);
+        $this->assertSame('https://old.example:8443', $record->withExpiryNoted(5)->callbackOrigin);
+
+        $store->save($record);
+
+        $this->assertStringContainsString('`callback_origin` = "https://old.example:8443", ', end($db->queries));
+    }
+
     public function testPlainReadTakesNoLock(): void
     {
         $db = new FakeDb();

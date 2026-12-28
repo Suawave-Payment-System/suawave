@@ -109,7 +109,7 @@ final class AdminStatusDefaultsTest extends TestCase
 
     public function testInstallKeepsExistingSettingsAndWritesNothingWhenComplete(): void
     {
-        $stored = ['payment_suawave_payout_address' => 'T1', 'payment_suawave_pending_status_id' => '1', 'payment_suawave_paid_status_id' => '3'];
+        $stored = ['payment_suawave_wallet_tron' => 'T1', 'payment_suawave_title' => 'Pay with crypto', 'payment_suawave_pending_status_id' => '1', 'payment_suawave_paid_status_id' => '3', 'payment_suawave_schema' => '2'];
         $registry = $this->registry(['config_order_status_id' => '1'], self::STOCK, $stored);
         $controller = new TestableAdminController($registry);
 
@@ -122,16 +122,31 @@ final class AdminStatusDefaultsTest extends TestCase
 
     public function testInstallFillsOnlyEmptyStatusesAndKeepsTheRest(): void
     {
-        $stored = ['payment_suawave_payout_address' => 'T1', 'payment_suawave_paid_status_id' => '3', 'payment_suawave_pending_status_id' => ''];
+        $stored = ['payment_suawave_wallet_tron' => 'T1', 'payment_suawave_paid_status_id' => '3', 'payment_suawave_pending_status_id' => ''];
         $registry = $this->registry(['config_order_status_id' => '1'], self::STOCK, $stored);
 
         (new TestableAdminController($registry))->install();
 
         $saved = $registry->get('model_setting_setting')->saved;
         $this->assertCount(1, $saved);
-        $this->assertSame('T1', $saved[0]['payment_suawave_payout_address']);
+        $this->assertSame('T1', $saved[0]['payment_suawave_wallet_tron']);
+        $this->assertSame('Pay with crypto', $saved[0]['payment_suawave_title']);
         $this->assertSame('3', $saved[0]['payment_suawave_paid_status_id']);
         $this->assertSame('1', $saved[0]['payment_suawave_pending_status_id']);
+        $this->assertSame('2', $saved[0]['payment_suawave_schema']);
+    }
+
+    public function testInstallOverAnOlderSchemaRecordsTheCurrentSchemaVersion(): void
+    {
+        $stored = ['payment_suawave_title' => 'Pay with crypto', 'payment_suawave_pending_status_id' => '1', 'payment_suawave_paid_status_id' => '3'];
+        $registry = $this->registry(['config_order_status_id' => '1'], self::STOCK, $stored);
+
+        (new TestableAdminController($registry))->install();
+
+        $saved = $registry->get('model_setting_setting')->saved;
+        $this->assertCount(1, $saved);
+        $this->assertSame(['payment_suawave_schema' => '2'], array_diff_assoc($saved[0], $stored));
+        $this->assertSame(1, $registry->get('model_extension_suawave_payment_suawave')->installs);
     }
 
     public function testUnsetSettingsResolveToTheStorePendingAndFirstProcessingStatus(): void
@@ -159,7 +174,7 @@ final class AdminStatusDefaultsTest extends TestCase
     {
         $source = (string) file_get_contents(DIR_EXTENSION . 'suawave/admin/controller/payment/suawave.php');
 
-        $this->assertSame(3, substr_count($source, '$this->statusDefaults()'));
+        $this->assertSame(2, substr_count($source, '$this->statusDefaults()'));
         $this->assertStringContainsString('processingStatusId', $source);
     }
 }

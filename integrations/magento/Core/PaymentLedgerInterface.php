@@ -15,7 +15,8 @@ interface PaymentLedgerInterface
         string $depositAmount,
         string $newReceivedTotal,
         bool $fullyPaid,
-        ?int $previousAttempt = null
+        ?int $previousAttempt = null,
+        bool $quoteChanged = false
     ): void;
 
     public function noteReconcile(

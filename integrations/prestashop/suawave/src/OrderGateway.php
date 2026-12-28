@@ -11,4 +11,6 @@ interface OrderGateway
     public function addNote(int $orderId, string $comment): void;
 
     public function relabel(int $orderId, string $label): void;
+
+    public function orderQuote(int $orderId): ?Quote;
 }

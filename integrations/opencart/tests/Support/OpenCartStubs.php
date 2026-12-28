@@ -21,6 +21,19 @@ namespace Opencart\System\Engine {
             }
         }
     }
+    if (!class_exists(Model::class, false)) {
+        class Model
+        {
+            public function __construct(protected object $registry)
+            {
+            }
+
+            public function __get(string $key): mixed
+            {
+                return $this->registry->get($key);
+            }
+        }
+    }
 }
 
 namespace Suawave\Tests\Support {
@@ -129,8 +142,11 @@ namespace Suawave\Tests\Support {
     {
         public array $history = [];
         public ?\Closure $onHistory = null;
+        public string $currency = 'USD';
+        public string $currencyValue = '1.00000000';
+        public ?string $decimalPlace = '2';
 
-        public function __construct(public int $statusId, public readonly string $total)
+        public function __construct(public int $statusId, public string $total)
         {
         }
 
@@ -145,35 +161,53 @@ namespace Suawave\Tests\Support {
 
         public function row(): array
         {
-            return ['total' => $this->total, 'currency_value' => '1.00000000', 'currency_code' => 'USD', 'order_status_id' => (string) $this->statusId];
+            return ['total' => $this->total, 'currency_value' => $this->currencyValue, 'currency_code' => $this->currency, 'order_status_id' => (string) $this->statusId, 'decimal_place' => $this->decimalPlace];
         }
     }
 
     final class CheckoutModel
     {
+        public int $schemaChecks = 0;
+        public bool $schemaReady = true;
+
         public function __construct(private readonly Order $order)
         {
+        }
+
+        public function ensureSchema(): bool
+        {
+            $this->schemaChecks++;
+            return $this->schemaReady;
         }
 
         public function getOrderAmounts(int $orderId): ?array
         {
             return [
                 'total' => $this->order->total,
-                'currency_value' => '1.00000000',
-                'currency_code' => 'USD',
+                'currency_value' => $this->order->currencyValue,
+                'currency_code' => $this->order->currency,
                 'order_status_id' => $this->order->statusId,
+                'decimal_place' => $this->order->decimalPlace,
             ];
+        }
+
+        public function logoUrl(): string
+        {
+            return 'https://shop.example/extension/suawave/catalog/view/image/suawave.png';
         }
     }
 
     final class OrderDb
     {
+        public array $queries = [];
+
         public function __construct(private readonly Order $order)
         {
         }
 
         public function query(string $sql): object
         {
+            $this->queries[] = $sql;
             return (object) ['num_rows' => 1, 'row' => $this->order->row()];
         }
 

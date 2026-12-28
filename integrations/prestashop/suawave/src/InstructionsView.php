@@ -43,6 +43,7 @@ final class InstructionsView
             'suawave_amount' => $amount,
             'suawave_received' => Decimal::plain($record->received),
             'suawave_ticker' => strtoupper($record->ticker),
+            'suawave_coin' => Networks::coinLabel($record->ticker),
             'suawave_address' => $shown ? $record->addressIn : '',
             'suawave_minimum' => Decimal::display($record->minimum, Decimal::displayPlaces($record->ticker)),
             'suawave_paid' => $paid,

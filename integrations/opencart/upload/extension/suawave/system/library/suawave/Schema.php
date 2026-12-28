@@ -6,9 +6,14 @@ namespace Suawave;
 
 final class Schema
 {
+    public const VERSION = '2';
+    public const MARKER = 'payment_suawave_schema';
+
     private const PAYMENT_COLUMNS = [
         'expires_at' => 'INT UNSIGNED NULL DEFAULT NULL',
         'expiry_noted_at' => 'INT UNSIGNED NULL DEFAULT NULL',
+        'quote' => 'VARCHAR(64) NOT NULL DEFAULT ""',
+        'callback_origin' => 'VARCHAR(255) NOT NULL DEFAULT ""',
     ];
 
     private const PAYMENT_INDEXES = [
@@ -37,6 +42,8 @@ final class Schema
             . '`status` VARCHAR(16) NOT NULL DEFAULT "awaiting", '
             . '`expires_at` INT UNSIGNED NULL DEFAULT NULL, '
             . '`expiry_noted_at` INT UNSIGNED NULL DEFAULT NULL, '
+            . '`quote` VARCHAR(64) NOT NULL DEFAULT "", '
+            . '`callback_origin` VARCHAR(255) NOT NULL DEFAULT "", '
             . '`date_added` DATETIME NOT NULL, '
             . 'PRIMARY KEY (`payment_id`), '
             . 'UNIQUE KEY `address_in` (`address_in`), '
@@ -55,12 +62,43 @@ final class Schema
         $this->upgrade();
     }
 
+    public function ensureCurrent(mixed $marker): bool
+    {
+        if ($marker === self::VERSION) {
+            return false;
+        }
+        $this->install();
+        $setting = '`' . $this->prefix . 'setting`';
+        $where = '`store_id` = 0 AND `code` = "payment_suawave" AND `key` = "' . self::MARKER . '"';
+        $this->db->query('DELETE FROM ' . $setting . ' WHERE ' . $where);
+        $this->db->query(
+            'INSERT INTO ' . $setting . ' SET `store_id` = 0, `code` = "payment_suawave", `key` = "' . self::MARKER . '", '
+            . '`value` = "' . self::VERSION . '", `serialized` = 0'
+        );
+        return true;
+    }
+
+    private function createKeyTable(): void
+    {
+        $this->db->query(
+            'CREATE TABLE IF NOT EXISTS `' . $this->prefix . 'suawave_key` ('
+            . '`name` VARCHAR(32) NOT NULL, '
+            . '`value` TEXT NOT NULL, '
+            . 'PRIMARY KEY (`name`)'
+            . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin'
+        );
+    }
+
     public function upgrade(): void
     {
+        $this->createKeyTable();
         $table = $this->prefix . 'suawave_payment';
         foreach (self::PAYMENT_COLUMNS as $column => $definition) {
             if (!$this->exists('COLUMNS', 'COLUMN_NAME', $table, $column)) {
                 $this->db->query('ALTER TABLE `' . $table . '` ADD COLUMN `' . $column . '` ' . $definition);
+                if ($column === 'callback_origin') {
+                    $this->backfillLegacyOrigin($table);
+                }
             }
         }
         foreach (self::PAYMENT_INDEXES as $index => $columns) {
@@ -68,6 +106,15 @@ final class Schema
                 $this->db->query('ALTER TABLE `' . $table . '` ADD KEY `' . $index . '` (' . $columns . ')');
             }
         }
+    }
+
+    private function backfillLegacyOrigin(string $table): void
+    {
+        $this->db->query(
+            'UPDATE `' . $table . '` SET `callback_origin` = TRIM(TRAILING "/" FROM IFNULL((SELECT `value` FROM `' . $this->prefix . 'setting` '
+            . 'WHERE `store_id` = 0 AND `code` = "payment_suawave" AND `key` = "payment_suawave_external_origin" LIMIT 1), "")) '
+            . 'WHERE `callback_origin` = ""'
+        );
     }
 
     private function exists(string $view, string $nameColumn, string $table, string $name): bool

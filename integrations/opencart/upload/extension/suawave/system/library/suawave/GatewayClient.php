@@ -46,6 +46,20 @@ final class GatewayClient
         return $minimum;
     }
 
+    public function convert(string $ticker, string $value, string $currency): string
+    {
+        if (!Decimal::isPositive($value)) {
+            throw new GatewayException('the amount to convert is not a positive decimal');
+        }
+        $query = http_build_query(['value' => $value, 'from' => strtolower($currency)], '', '&', PHP_QUERY_RFC3986);
+        $data = $this->call(rtrim($this->baseUrl, '/') . '/' . trim($ticker, '/') . '/convert/?' . $query);
+        $converted = $data['value_coin'] ?? null;
+        if (!is_string($converted) || !Decimal::isPositive($converted)) {
+            throw new GatewayException('the gateway answer has no usable converted amount');
+        }
+        return $converted;
+    }
+
     public function publicKey(): string
     {
         $data = $this->call(rtrim($this->baseUrl, '/') . '/pubkey/');

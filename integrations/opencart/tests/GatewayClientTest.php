@@ -11,6 +11,7 @@ use Suawave\GatewayException;
 use Suawave\HttpResponse;
 use Suawave\HttpTransport;
 use Suawave\PaymentRecord;
+use Suawave\Quote;
 use PHPUnit\Framework\TestCase;
 
 final class GatewayClientTest extends TestCase
@@ -76,8 +77,8 @@ final class GatewayClientTest extends TestCase
             'https://shop.example/index.php?route=extension/suawave/payment/suawave.callback'
         );
 
-        $first = $service->begin(7, '25.00');
-        $second = $service->begin(7, '25.00');
+        $first = $service->begin(7, new Quote('25.00', 'USD'));
+        $second = $service->begin(7, new Quote('25.00', 'USD'));
 
         $this->assertSame($first, $second);
         $this->assertCount(1, $transport->requested);
@@ -96,8 +97,8 @@ final class GatewayClientTest extends TestCase
         $store = new InMemoryPaymentStore();
         $service = new CheckoutService(new GatewayClient('https://api.example', $transport), $store, 'trc20/usdt', 'TPayout', 'https://shop.example/cb');
 
-        $first = $service->begin(7, '25.00');
-        $second = $service->begin(7, '40.00');
+        $first = $service->begin(7, new Quote('25.00', 'USD'));
+        $second = $service->begin(7, new Quote('40.00', 'USD'));
 
         $this->assertNotSame($first->addressIn, $second->addressIn);
         $this->assertSame(PaymentRecord::SUPERSEDED, $store->findByAddressIn('TFirst')->status);
@@ -115,7 +116,7 @@ final class GatewayClientTest extends TestCase
 
         $this->expectException(GatewayException::class);
 
-        $service->begin(7, '9.99');
+        $service->begin(7, new Quote('9.99', 'USD'));
     }
 
     public function testOrderTotalConversionUsesStringArithmetic(): void

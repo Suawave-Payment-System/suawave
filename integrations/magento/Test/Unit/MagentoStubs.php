@@ -29,6 +29,18 @@ namespace Magento\Sales\Model {
             public $incrementId = '000000042';
             public $storeId = 1;
             public $customerId = 0;
+            public $grandTotal = '25.0000';
+            public $orderCurrency = 'EUR';
+
+            public function getGrandTotal()
+            {
+                return $this->grandTotal;
+            }
+
+            public function getOrderCurrencyCode()
+            {
+                return $this->orderCurrency;
+            }
 
             public function getCustomerId()
             {
@@ -496,6 +508,11 @@ namespace Magento\Framework\View\Element {
             {
                 $query = $params === [] ? '' : '?' . http_build_query($params);
                 return rtrim($this->context->getBaseUrl(), '/') . '/' . trim($route, '/') . $query;
+            }
+
+            public function getViewFileUrl($fileId, array $params = [])
+            {
+                return rtrim($this->context->getBaseUrl(), '/') . '/static/' . str_replace('::', '/', $fileId);
             }
 
             public function getBlockHtml($name)

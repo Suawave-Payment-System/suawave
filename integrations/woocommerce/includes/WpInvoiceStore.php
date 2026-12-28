@@ -37,6 +37,20 @@ final class WpInvoiceStore implements OrderStore
         );
     }
 
+    public function callbackOrigins(string $orderId, string $nonce): array
+    {
+        $invoice = self::read($orderId);
+        if ($invoice === null || $nonce === '' || !hash_equals((string) $invoice['nonce'], $nonce)) {
+            return [];
+        }
+        $stored = (string) ($invoice['callback_origin'] ?? '');
+        if ($stored !== '') {
+            return [$stored];
+        }
+        $legacy = Config::legacyOrigin();
+        return $legacy === '' ? [] : [$legacy];
+    }
+
     public function recordPending(string $orderId, string $txidIn): void
     {
         $invoice = self::read($orderId);
@@ -61,6 +75,26 @@ final class WpInvoiceStore implements OrderStore
         if ($paid && !$alreadyPaid) {
             do_action('suawave_invoice_paid', $orderId, $invoice);
         }
+    }
+
+    public function recordOtherCoin(string $orderId, OrderRecord $attempt, OrderRecord $latest, string $valueCoin): void
+    {
+        $invoice = self::read($orderId);
+        if ($invoice === null) {
+            throw new \RuntimeException('invoice vanished');
+        }
+        $invoice['other_coin'] = [...($invoice['other_coin'] ?? []), ['coin' => $attempt->coin, 'value_coin' => $valueCoin]];
+        update_option(self::PREFIX . $orderId, $invoice, false);
+    }
+
+    public function recordQuoteMismatch(string $orderId, OrderRecord $attempt, string $received): void
+    {
+        $invoice = self::read($orderId);
+        if ($invoice === null) {
+            throw new \RuntimeException('invoice vanished');
+        }
+        $invoice['quote_mismatch'] = true;
+        update_option(self::PREFIX . $orderId, $invoice, false);
     }
 
     public function recordAfterPaid(string $orderId, string $addressIn, string $txidIn, string $valueCoin): void

@@ -151,14 +151,23 @@ final class AttemptHarness
             {
             }
 
-            public function current(): string
+            public function pinned(): string
             {
                 return $this->pem;
             }
 
-            public function refresh(): string
+            public function candidate(): string
             {
-                return $this->pem;
+                return '';
+            }
+
+            public function refetch(): string
+            {
+                return '';
+            }
+
+            public function promote(string $pem): void
+            {
             }
         };
         $events = new class implements ProcessedEventStoreInterface {
@@ -193,7 +202,7 @@ final class AttemptHarness
             'trc20/usdt',
             'TPayout',
             '25.00',
-            'USD',
+            'EUR',
             fn (string $nonce): string => 'https://shop.example/suawave/callback/index?order=' . $this->order->incrementId . '&nonce=' . $nonce
         );
     }

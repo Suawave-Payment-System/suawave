@@ -11,6 +11,7 @@ use Suawave\GatewayClient;
 use Suawave\GatewayException;
 use Suawave\HttpResponse;
 use Suawave\PaymentRecord;
+use Suawave\Quote;
 use Suawave\PaymentWindow;
 use Suawave\OpenCartPaymentStore;
 use PHPUnit\Framework\TestCase;
@@ -63,8 +64,8 @@ final class PaymentWindowTest extends TestCase
         $store = new InMemoryPaymentStore();
         $service = $this->service($transport, $store, $now);
 
-        $first = $service->begin(55, '25.00');
-        $again = $service->begin(55, '25.00');
+        $first = $service->begin(55, new Quote('25.00', 'USD'));
+        $again = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertSame(strtotime(self::FIRST), $first->expiresAt);
         $this->assertSame($first, $again);
@@ -77,10 +78,10 @@ final class PaymentWindowTest extends TestCase
         $transport = new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $store = new InMemoryPaymentStore();
         $service = $this->service($transport, $store, $now);
-        $first = $service->begin(55, '25.00');
+        $first = $service->begin(55, new Quote('25.00', 'USD'));
 
         $now = strtotime(self::FIRST) + 1;
-        $second = $service->begin(55, '25.00');
+        $second = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertNotSame($first->nonce, $second->nonce);
         $this->assertSame('TB', $second->addressIn);

@@ -2,39 +2,36 @@
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
     <system>
         <section id="payment">
-            <group id="suawave" translate="label" type="text" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="1">
+            <group id="suawave" translate="label comment" type="text" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Suawave payments</label>
+                <comment>Paste the wallet that should receive the money. That is all: the module finds the gateway, the callback address and the signing key by itself.</comment>
+                <frontend_model>Suawave\Payment\Block\Adminhtml\System\Config\Fieldset</frontend_model>
                 <field id="active" translate="label" type="select" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Enabled</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
-                <field id="title" translate="label" type="text" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1">
+                <field id="wallet_tron" translate="label comment" type="text" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>TRON wallet (USDT TRC20)</label>
+                    <comment>Your own TRON address, starts with T. Each payment goes straight to it. Leave empty to not offer TRON.</comment>
+                    <backend_model>Suawave\Payment\Model\Config\Backend\Wallet</backend_model>
+                </field>
+                <field id="wallet_bsc" translate="label comment" type="text" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>BNB Smart Chain wallet (USDT/USDC BEP20)</label>
+                    <comment>Your own address, starts with 0x. Leave empty to not offer BNB Smart Chain.</comment>
+                    <backend_model>Suawave\Payment\Model\Config\Backend\Wallet</backend_model>
+                </field>
+                <field id="wallet_eth" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Ethereum wallet (USDT/USDC ERC20)</label>
+                    <comment>Your own address, starts with 0x. Leave empty to not offer Ethereum. With more than one coin the customer picks one at checkout.</comment>
+                    <backend_model>Suawave\Payment\Model\Config\Backend\Wallet</backend_model>
+                </field>
+                <field id="title" translate="label" type="text" sortOrder="50" showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Title</label>
                 </field>
-                <field id="api_base_url" translate="label comment" type="text" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Gateway base URL</label>
-                    <comment>For example https://api.suawave.com, without a trailing slash. Used only while Test mode is No.</comment>
-                </field>
-                <field id="test_mode" translate="label comment" type="select" sortOrder="32" showInDefault="1" showInWebsite="0" showInStore="0">
+                <field id="test_mode" translate="label comment" type="select" sortOrder="60" showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Test mode</label>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
-                    <comment>Yes sends every request to the Suawave test environment https://testapi.suawave.com (mock chains, no real money) and verifies callbacks with the Test callback public key. Only test callbacks (livemode 0) are accepted while it is Yes, and only live callbacks while it is No. New orders get a comment saying they are test-mode orders. Set it back to No before taking real payments.</comment>
-                </field>
-                <field id="test_callback_public_key" translate="label comment" type="textarea" sortOrder="34" showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Test callback public key</label>
-                    <comment>Copy the pubkey field of https://testapi.suawave.com/pubkey/ (the whole PEM, BEGIN and END lines included). Used only while Test mode is Yes; the live key is still read from the Gateway base URL.</comment>
-                </field>
-                <field id="ticker" translate="label comment" type="text" sortOrder="40" showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Ticker</label>
-                    <comment>Token ticker with the slash, for example trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.</comment>
-                </field>
-                <field id="payout_address" translate="label comment" type="text" sortOrder="50" showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Payout address</label>
-                    <comment>Your wallet address on the ticker's network. Settlements are paid here.</comment>
-                </field>
-                <field id="external_origin" translate="label comment" type="text" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Public store origin</label>
-                    <comment>The HTTPS origin the gateway can reach, for example https://shop.example. Callbacks are sent to it.</comment>
+                    <comment>Yes tries the checkout with test coins on the Suawave test environment, no real money.</comment>
                 </field>
                 <field id="allowspecific" translate="label" type="allowspecific" sortOrder="70" showInDefault="1" showInWebsite="1" showInStore="0">
                     <label>Payment from applicable countries</label>

@@ -34,6 +34,7 @@
       {l s='to this address:' d='Modules.Suawave.Shop'}
     </p>
     <p><code>{$suawave_address|escape:'htmlall':'UTF-8'}</code></p>
+    <p>{l s='Network:' d='Modules.Suawave.Shop'} <strong>{$suawave_coin|escape:'htmlall':'UTF-8'}</strong></p>
     {/if}
     {if $suawave_qr}
       <p><img src="{$suawave_qr|escape:'htmlall':'UTF-8'}" alt="{l s='Payment QR code' d='Modules.Suawave.Shop'}" width="256" height="256"></p>

@@ -67,6 +67,37 @@ final class PrestashopOrderGatewayTest extends TestCase
         $this->assertStringStartsWith('suawave callback failed: ', $result['log'][0][1]);
     }
 
+    public function testOrderWhoseTotalGrewIsNotPaidByTheOldQuote(): void
+    {
+        $result = $this->scenario('order_changed');
+
+        $this->assertSame([[200, 'order_changed'], [200, 'duplicate']], $result['outcomes']);
+        $this->assertSame(9, $result['state']);
+        $this->assertSame([], $result['history']);
+        $this->assertSame([], $result['emails']);
+        $this->assertSame(['awaiting', '12.00'], $result['record']);
+        $this->assertCount(1, $result['messages']);
+        $this->assertStringContainsString('for the quote 12.00 USD, the order total is now 30.00 USD', $result['messages'][0][1]);
+        $this->assertSame(1, $result['messages'][0][2]);
+    }
+
+    public function testOrderWithTheQuotedTotalIsPaid(): void
+    {
+        $result = $this->scenario('order_same');
+
+        $this->assertSame([[200, 'paid'], [200, 'duplicate']], $result['outcomes']);
+        $this->assertSame(2, $result['state']);
+    }
+
+    public function testOrderWithoutALoadableCurrencyIsNotPaid(): void
+    {
+        $result = $this->scenario('currency_missing');
+
+        $this->assertSame([[200, 'order_changed'], [200, 'duplicate']], $result['outcomes']);
+        $this->assertSame(9, $result['state']);
+        $this->assertStringContainsString('the order total is now unknown', $result['messages'][0][1]);
+    }
+
     private function scenario(string $scenario): array
     {
         $root = dirname(__DIR__);

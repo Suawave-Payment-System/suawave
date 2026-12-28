@@ -6,6 +6,7 @@ namespace Suawave\Tests;
 
 use DateTimeZone;
 use Suawave\CheckoutService;
+use Suawave\Quote;
 use Suawave\ExpiryNotifier;
 use Suawave\GatewayClient;
 use Suawave\GatewayException;
@@ -33,8 +34,7 @@ final class PaymentWindowTest extends TestCase
         return new CheckoutService(
             new GatewayClient('https://api.example', $transport),
             $store,
-            'trc20/usdt',
-            'TPayout',
+            ['trc20/usdt' => 'TPayout'],
             'https://shop.example/cb',
             function () use (&$now): int {
                 return $now;
@@ -63,8 +63,8 @@ final class PaymentWindowTest extends TestCase
         $store = new InMemoryPaymentStore();
         $service = $this->service($transport, $store, $now);
 
-        $first = $service->begin(7, '25.00');
-        $again = $service->begin(7, '25.00');
+        $first = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
+        $again = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertSame(strtotime(self::FIRST), $first->expiresAt);
         $this->assertSame($first, $again);
@@ -77,10 +77,10 @@ final class PaymentWindowTest extends TestCase
         $transport = new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $store = new InMemoryPaymentStore();
         $service = $this->service($transport, $store, $now);
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
 
         $now = strtotime(self::FIRST) + 1;
-        $second = $service->begin(7, '25.00');
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertNotSame($first->nonce, $second->nonce);
         $this->assertSame('TB', $second->addressIn);
@@ -119,7 +119,7 @@ final class PaymentWindowTest extends TestCase
         $now = strtotime(self::FIRST) - 60;
         $store = new InMemoryPaymentStore();
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST)]), $store, $now);
-        $service->attachOrder($service->begin(7, '25.00'), 55);
+        $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $orders = new RecordingOrderGateway();
         $notifier = new ExpiryNotifier($store, $orders, 'window closed');
 

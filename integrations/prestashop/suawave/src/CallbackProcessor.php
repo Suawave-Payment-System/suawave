@@ -10,6 +10,8 @@ final class CallbackProcessor
 {
     public const RECONCILE_NOTE = 'Suawave payment received on a previous attempt, reconcile';
     public const PAID_NOTE = 'Suawave payment received after the order was paid, reconcile';
+    public const CHANGED_NOTE = 'Suawave payment received for a quote that no longer matches the order, the order was not marked paid, reconcile';
+    public const UNCHECKED_NOTE = 'Suawave payment started before this version, the order total cannot be checked against its quote, the order was not marked paid, please check';
 
     public function __construct(
         private readonly PublicKeyProvider $keys,
@@ -18,15 +20,15 @@ final class CallbackProcessor
         private readonly OrderGateway $orders,
         private readonly ?FailureLog $log = null,
         private readonly ?PaymentLabel $labels = null,
-        private readonly bool $testMode = false
+        private readonly bool $testMode = false,
+        private readonly string $legacyOrigin = ''
     ) {
     }
 
     public function process(CallbackRequest $request): CallbackOutcome
     {
-        $message = $request->signedMessage($this->externalOrigin);
         try {
-            $verdict = $this->verdict($message, $request->signatureHeader);
+            $verdict = $this->verdict($request);
         } catch (InvalidPublicKey | GatewayException) {
             return CallbackOutcome::rejected(503, 'verification_key_unavailable');
         }
@@ -56,18 +58,72 @@ final class CallbackProcessor
         }
     }
 
-    private function verdict(string $message, ?string $signatureHeader): Verdict
+    private function verdict(CallbackRequest $request): Verdict
     {
-        $cached = $this->keys->current();
-        $verdict = (new SignatureVerifier($cached))->verify($message, $signatureHeader);
+        $current = $this->keys->current();
+        if ($current === '') {
+            throw new GatewayException('no usable callback public key');
+        }
+        $messages = $this->messages($request, [$this->externalOrigin, $this->legacyOrigin]);
+        $verifier = new SignatureVerifier($current);
+        $verdict = self::verifyAny($verifier, $messages, $request->signatureHeader);
+        if ($verdict === Verdict::InvalidSignature && $request->method !== 'POST') {
+            $stored = array_values(array_diff($this->messages($request, [$this->storedOrigin($request)]), $messages));
+            $messages = array_merge($messages, $stored);
+            $verdict = self::verifyAny($verifier, $stored, $request->signatureHeader);
+        }
         if ($verdict !== Verdict::InvalidSignature) {
             return $verdict;
         }
-        $fresh = $this->keys->refresh();
-        if ($fresh === $cached) {
+        $candidate = $this->keys->candidate();
+        if ($candidate === '') {
             return $verdict;
         }
-        return (new SignatureVerifier($fresh))->verify($message, $signatureHeader);
+        $retried = self::verifyAny(new SignatureVerifier($candidate), $messages, $request->signatureHeader);
+        if ($retried === Verdict::Valid) {
+            $this->keys->pin($candidate);
+        }
+        return $retried === Verdict::Valid ? $retried : $verdict;
+    }
+
+    private function messages(CallbackRequest $request, array $origins): array
+    {
+        if ($request->method === 'POST') {
+            return [$request->rawBody];
+        }
+        $messages = [];
+        foreach ($origins as $origin) {
+            if ($origin !== '') {
+                $messages[] = $request->signedMessage($origin);
+            }
+        }
+        return array_values(array_unique($messages));
+    }
+
+    private function storedOrigin(CallbackRequest $request): string
+    {
+        $address = ($request->fields() ?? [])['address_in'] ?? '';
+        if ($address === '') {
+            return '';
+        }
+        try {
+            return $this->store->findByAddressIn($address)?->callbackOrigin ?? '';
+        } catch (Throwable $failure) {
+            $this->log?->record($failure);
+            return '';
+        }
+    }
+
+    private static function verifyAny(SignatureVerifier $verifier, array $messages, ?string $signatureHeader): Verdict
+    {
+        $verdict = Verdict::InvalidSignature;
+        foreach ($messages as $message) {
+            $verdict = $verifier->verify($message, $signatureHeader);
+            if ($verdict !== Verdict::InvalidSignature) {
+                return $verdict;
+            }
+        }
+        return $verdict;
     }
 
     private function apply(CallbackRequest $request, array $fields, array $event): CallbackOutcome
@@ -115,12 +171,43 @@ final class CallbackProcessor
             );
             return CallbackOutcome::acknowledged('underpaid');
         }
+        $refusal = $this->totalRefusal($orderId, $record);
+        if ($refusal !== null) {
+            [$reason, $note] = $refusal;
+            $this->store->save($record->with($received, $record->status));
+            $this->orders->addNote(
+                $orderId,
+                $note . ': received ' . Decimal::plain($received) . ' ' . strtoupper($record->ticker) . ' to ' . $record->addressIn
+                . ($reason === 'order_changed' ? ' for the quote ' . $record->quote : ' for an amount of ' . Decimal::plain($record->amount))
+                . ', the order total is now ' . $this->orderTotalLabel($orderId) . $event['txid'] . '.'
+            );
+            return CallbackOutcome::acknowledged($reason);
+        }
         if ($this->labels !== null) {
             $this->orders->relabel($orderId, $this->labels->paid());
         }
         $this->orders->markPaid($orderId, 'Suawave payment confirmed, received ' . Decimal::plain($received) . ' of ' . Decimal::plain($record->amount) . ' to ' . $record->addressIn);
         $this->store->save($record->with($received, PaymentRecord::PAID));
         return CallbackOutcome::acknowledged($isCurrent ? 'paid' : 'paid_previous_attempt');
+    }
+
+    private function totalRefusal(int $orderId, PaymentRecord $record): ?array
+    {
+        $quoted = Quote::fromLabel($record->quote);
+        $refusal = $quoted === null ? ['quote_missing', self::UNCHECKED_NOTE] : ['order_changed', self::CHANGED_NOTE];
+        if ($quoted === null && Decimal::isPositive($record->amount)) {
+            $quoted = new Quote($record->amount, 'USD');
+        }
+        $actual = $this->orders->orderQuote($orderId);
+        if ($quoted === null || $actual === null) {
+            return $refusal;
+        }
+        return $quoted->matches($actual) ? null : $refusal;
+    }
+
+    private function orderTotalLabel(int $orderId): string
+    {
+        return $this->orders->orderQuote($orderId)?->label() ?? 'unknown';
     }
 
     private static function readEvent(array $fields): ?array

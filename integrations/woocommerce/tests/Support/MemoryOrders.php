@@ -58,6 +58,30 @@ final class MemoryOrders implements OrderStore
         $this->afterPaidCalls[] = [$addressIn, $txidIn, $valueCoin];
     }
 
+    public array $mismatchCalls = [];
+    public array $otherCoinCalls = [];
+
+    public function recordOtherCoin(string $orderId, OrderRecord $attempt, OrderRecord $latest, string $valueCoin): void
+    {
+        $this->db->log[] = 'store:recordOtherCoin';
+        $this->writes++;
+        $this->otherCoinCalls[] = [$orderId, $attempt->coin, $latest->coin, $valueCoin];
+    }
+
+    public function recordQuoteMismatch(string $orderId, OrderRecord $attempt, string $received): void
+    {
+        $this->db->log[] = 'store:recordQuoteMismatch';
+        $this->writes++;
+        $this->mismatchCalls[] = [$orderId, $attempt->nonce, $received];
+    }
+
+    public array $origins = [];
+
+    public function callbackOrigins(string $orderId, string $nonce): array
+    {
+        return $this->origins[$orderId . ':' . $nonce] ?? [];
+    }
+
     public function recordPending(string $orderId, string $txidIn): void
     {
         $this->db->log[] = 'store:recordPending';

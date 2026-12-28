@@ -1,20 +1,21 @@
 # Suawave payment extension for OpenCart
 
-Lets customers pay an OpenCart order in a stablecoin (for example USDT on TRON or BSC) through the gateway's public API. At checkout the shop creates a deposit address, shows the amount, the address and a QR code, and marks the order paid only when the gateway sends a signed, confirmed callback.
+Lets customers pay an OpenCart order in USDT or USDC through the Suawave public API, straight to the merchant's own wallet. The merchant enters only the wallet address(es); the customer picks the coin at checkout. The shop creates a deposit address, shows the amount, the address and a QR code, and marks the order paid only when Suawave sends a signed, confirmed callback.
 
 Targets OpenCart 4.0.2.x. See "OpenCart 3.x" at the end for what differs.
 
 ## Requirements
 
 - OpenCart 4.0.2.x on PHP 8.3 or newer with the `bcmath`, `curl`, `openssl` and `json` extensions.
-- A gateway public API base URL (the host that serves `/{ticker}/create/` and `/pubkey/`) and a payout address that receives the funds.
-- A shop reachable over `https` from the internet (the gateway only calls public `https` callback URLs).
+- A wallet address that receives the funds on at least one network: TRON (USDT TRC20), BNB Smart Chain (USDT and USDC BEP20) or Ethereum (USDT and USDC ERC20).
+- A shop reachable over `https` from the internet at its configured store URL (Suawave only calls public `https` callback URLs).
+- Outgoing HTTPS from the shop to `https://api.suawave.com` (and `https://testapi.suawave.com` in test mode).
 - No composer packages are needed at runtime.
 
 ## Install
 
 1. Run `make integrations-package` in the repository root and upload `dist/integrations/suawave.ocmod.zip` with Extensions > Installer (`install.json`, `admin/`, `catalog/` and `system/` at the zip root; the file name must stay `suawave.ocmod.zip` because OpenCart derives the extension code from it). Copying the folder into `extension/` by hand does not work: OpenCart 4 lists only extensions registered by the Installer.
-2. In the admin go to Extensions > Extensions, choose "Payments", find "Suawave" and click Install. This creates the tables `suawave_payment` and `suawave_event`. Then click Edit. Updating an existing installation: see "Update without losing settings" below. Install and Save both run the schema routine, which adds missing columns (`expires_at`, `expiry_noted_at`) and the `expires_at` index with `ALTER TABLE` only after an `information_schema` check, so it is safe to repeat.
+2. In the admin go to Extensions > Extensions, choose "Payments", find "Suawave" and click Install. This creates the tables `suawave_payment`, `suawave_event` and `suawave_key`. Then click Edit, enter your wallet address(es), turn Status on and Save. Updating an existing installation: see "Update without losing settings" below. Install and Save both run the schema routine, which adds the `suawave_key` table, missing columns (`expires_at`, `expiry_noted_at`, `quote`) and the `expires_at` index with `ALTER TABLE` only after an `information_schema` check, so it is safe to repeat.
 3. Grant your admin user group access to `extension/suawave/payment/suawave` (System > Users > User Groups) if the Edit page says you lack permission.
 
 ### Update without losing settings
@@ -22,7 +23,9 @@ Targets OpenCart 4.0.2.x. See "OpenCart 3.x" at the end for what differs.
 The settings live in `oc_setting` under `payment_suawave_*` and the tables `suawave_payment` and `suawave_event` hold the payments. OpenCart 4.0.2.3 cannot update a registered extension through the Installer: uploading the zip again answers "Extension already installed!", Installer > Uninstall is refused while the payment is installed ("There are 1 extensions that need to be uninstalled before this extension can be safely removed!"), and a re-upload also needs Installer > Delete first. So update by copying the files:
 
 1. Unzip the new `suawave.ocmod.zip` over the existing `extension/suawave/` folder of the shop, as the web server user, so every file is replaced and the owner stays the same (for example `sudo -u www-data unzip -o suawave.ocmod.zip -d <shop root>/extension/suawave/`).
-2. Open Extensions > Extensions > Payments > Suawave > Edit and click Save once. The schema routine runs again and the saved settings are shown unchanged.
+2. Open Extensions > Extensions > Payments > Suawave > Edit and click Save once. The wallet fields are kept (from 1.0.x the payout address is moved into its wallet field) and the signing key is fetched if no old pasted key carries over.
+
+The new tables and columns do not wait for that Save: the settings page, the admin order tab, the checkout steps and the callback each compare the stored schema version (`payment_suawave_schema`) with the installed one and run the schema routine first when it differs, so copied files never meet an old schema.
 
 The Installer route (Extensions > Extensions > Payments > Uninstall, then Installer > Uninstall, Delete, upload and Install, then Payments > Install) works too, but Payments > Uninstall deletes every `payment_suawave_*` setting, so note the values first and enter them again on the Edit page. `install()` in the admin controller is safe to repeat: it creates missing tables and columns and fills only status settings that are empty, so an existing configuration is never overwritten.
 
@@ -30,33 +33,39 @@ The Installer route (Extensions > Extensions > Payments > Uninstall, then Instal
 
 | Setting | Meaning |
 |---|---|
-| Gateway API base URL | For example `https://api.suawave.com`. No trailing path. |
-| Asset and chain (ticker) | Lowercase ticker with the slash, for example `trc20/usdt` or `bep20/usdt`. Use only tickers enabled by your gateway. |
-| Payout address | Where the gateway forwards the funds. Immutable per ticker and callback once created. |
-| Callback public key | The gateway's RSA public key (PEM, at least 2048 bits). Leave empty and save: the extension fetches it from `GET /pubkey/` and stores it. Paste it yourself if you want to pin it. Saving fails if the key is unparseable, not RSA or shorter than 2048 bits. |
-| Shop public origin | The `https://` origin exactly as the gateway reaches your shop, for example `https://shop.example`. Callback signatures cover the full URL, so this must match what the gateway called. |
-| Order currency | The currency code in which orders are paid, for example `USD`. The method is offered only for orders in this currency and the token amount equals the order total one to one (a USD stablecoin needs `USD`). There is no exchange rate lookup. |
-| Order status while waiting | Status set when the customer starts the payment. |
-| Order status after payment | Status set when the confirmed callback arrives. The default is the status named Processing; if the shop has none, the first `config_processing_status` entry. |
-| Status, sort order | As for any payment method. |
-| Test mode | Off by default. When on, the extension talks to `https://testapi.suawave.com` (fixed, the base URL above is ignored) and verifies callbacks with the test callback public key. See "Test mode" below. |
-| Test callback public key | The test environment's RSA public key (PEM): copy the `pubkey` field of `https://testapi.suawave.com/pubkey/`. It differs from the live key. Leave empty and save with test mode on: the extension fetches it from the test environment and stores it. Saving fails if the key is unusable or equal to the live key. Used only while test mode is on. |
+| TRON wallet (USDT TRC20) | Your TRON address (`T` followed by 33 base58 characters, checksum verified). Offers USDT on TRON. |
+| BNB Smart Chain wallet (USDT, USDC BEP20) | Your BSC address (`0x` and 40 hexadecimal characters; a mixed-case address must pass the EIP-55 checksum, all lower or all upper case is accepted). Offers USDT and USDC on BNB Smart Chain. |
+| Ethereum wallet (USDT, USDC ERC20) | Your Ethereum address (`0x` and 40 hexadecimal characters; a mixed-case address must pass the EIP-55 checksum, all lower or all upper case is accepted). Offers USDT and USDC on Ethereum. |
+| Test mode | Off by default. Runs the checkout on the Suawave test environment, no real money moves. See "Test mode" below. |
+| Title at checkout | Default "Pay with crypto". |
+| Status | Enables the payment method. |
 
-The page shows the callback endpoint of your shop (`index.php?route=extension/suawave/payment/suawave.callback`). You do not register it anywhere: the extension passes a callback URL with the order id and a random nonce when it creates each address.
+Leave a wallet empty to skip that network; one wallet is enough. A wrong address is refused on save with a message under its field. Everything else is automatic:
+
+- API: `https://api.suawave.com`, or `https://testapi.suawave.com` in test mode. No base URL to enter.
+- Callback URL: built from the store URL (`config_url`, which OpenCart takes from `HTTP_SERVER`), always `https`: `https://<shop host>/<base path>/index.php?route=extension/suawave/payment/suawave.callback&order=…&nonce=…`. Each payment attempt stores the origin of its callback URL (`suawave_payment.callback_origin`), and a GET callback is verified against the origin of its own attempt, so changing the store URL later does not break callbacks of open attempts. Attempts from 1.0.x get the old external origin setting written into that column when the schema is upgraded; an attempt without one falls back to that setting and then to `https://<shop host>`. The shop must be reachable at its configured store URL.
+- Callback public key: fetched from `{api}/pubkey/` when you save and stored per mode (live and test separately) in the table `suawave_key`. The answer's `livemode` must match the mode. If a callback does not verify with the stored key, the extension fetches the key again (at most once per 5 minutes per mode, the refresh slot is claimed atomically with `INSERT IGNORE` or a conditional `UPDATE`, so concurrent callbacks cause one request) and keeps a different key as a candidate; the candidate replaces the stored key only after a callback verifies with it. A forged callback therefore cannot replace or block the key. Every fetch, including the one on Save, claims the same 5 minute slot, so repeated or concurrent saves cause one request; while the slot is taken the settings page says in how many minutes the next try comes. Without a usable key the payment method is hidden at checkout, the settings page shows a red notice, and callbacks answer HTTP 503 so Suawave retries them. An order is never paid without a verified signature.
+- Price: the order total in the order currency (`total × currency_value`, rounded half up to the currency's `decimal_place`, for example 3 places for KWD and 0 for JPY; 2 when the currency row is missing). The callback check uses the same precision. A USD order is paid 1:1 in the stablecoin. Any other currency is converted with `GET {api}/{ticker}/convert/?value=<total>&from=<currency>` when the deposit address is created; the quote (for example `25.00 EUR`) is stored with the attempt, so a moving rate does not create new addresses, and the order is marked paid only while its total and currency still equal the quote. If the order was changed in the admin after the quote, a covering callback records the deposit and adds an order history note but does not mark the order paid, and the next "Show the payment address" creates a fresh quote and address.
+- Coin choice: each coin of a network with a wallet is a payment option ("USDT on TRON (TRC20)", "USDC on BNB Smart Chain (BEP20)", …) under the Suawave logo and title. With one coin the option is just the title.
+- Order statuses: the waiting status defaults to the store's default order status and the paid status to the status named Processing (else the first `config_processing_status` entry). Values saved by an earlier version are kept.
+
+The admin order page (Sales > Orders > Info) has a "Suawave" tab with the coin, the amount to pay and the order total it was quoted for, the amount received, the deposit address, the deadline, the payout wallet and the state (waiting, detected, paid, closed).
+
+Coming from 1.0.x: the settings page prefills the matching wallet field from the old payout address and ticker, and the first Save keeps an old pasted callback key as the stored key. The old fields (base URL, ticker, payout, keys, origin, currency) are dropped on that Save.
 
 ## Test mode
 
 The test environment `https://testapi.suawave.com` serves the same public API on mock chains: no real money moves and it signs callbacks with its own key. Every test-environment answer and callback carries `livemode=0`; production callbacks carry no `livemode` field.
 
-- Test mode on: addresses are created on `https://testapi.suawave.com`, callbacks are verified with the test callback public key, and a callback without `livemode=0` is refused with HTTP 400 (`live_callback_in_test_mode`) and never marks an order paid. The order history entry written when the customer starts the payment begins with "Suawave test-mode order: paid on the Suawave test environment, no real funds." The settings page shows a warning while test mode is on.
-- Test mode off: the configured base URL and the live callback public key are used exactly as before, and a callback carrying `livemode=0` is refused with HTTP 400 (`test_callback_in_live_mode`) even when its signature is valid.
+- Test mode on: addresses are created on `https://testapi.suawave.com`, callbacks are verified with the test key, and a callback without `livemode=0` is refused with HTTP 400 (`live_callback_in_test_mode`) and never marks an order paid. The order history entry written when the customer starts the payment begins with "Suawave test-mode order: paid on the Suawave test environment, no real funds." The settings page shows a warning while test mode is on.
+- Test mode off: a callback carrying `livemode=0` is refused with HTTP 400 (`test_callback_in_live_mode`) even when its signature is valid.
 - The signature check runs first in both modes; the `livemode` check comes right after it, before any order is read.
-- Simulate a deposit for a test order with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>` (the order's callback URL is `<shop public origin>/index.php?route=extension/suawave/payment/suawave.callback&order=<order id>&nonce=<nonce>`, with the nonce from that order's row in `suawave_payment`; URL-encode it as the `callback` value). The signed pending and confirmed callbacks then arrive as for a real payment.
+- Simulate a deposit for a test order with `POST https://testapi.suawave.com/test_helpers/{ticker}/deposit/?callback=<the order's callback URL>&value=<amount>` (the order's callback URL is `https://<shop host>/index.php?route=extension/suawave/payment/suawave.callback&order=<order id>&nonce=<nonce>`, with the nonce from that order's row in `suawave_payment`; URL-encode it as the `callback` value). The signed pending and confirmed callbacks then arrive as for a real payment.
 - Turn test mode off before taking real payments. Orders started in test mode cannot be completed by live callbacks, and the other way round.
 
 ## How a payment runs
 
-1. The customer picks "Pay with Suawave" and clicks the button. The extension converts the order total to a decimal string with 2 places using `bcmath` (no floats anywhere), calls `GET {base}/{ticker}/create/?callback=...&address=<payout>&pending=1`, and stores the address, amount, nonce and expected callback in `suawave_payment`. The order gets your "waiting" status. Clicking again for the same amount reuses the stored address. A different amount creates a new address.
+1. The customer picks a coin under "Pay with crypto", confirms the order and clicks "Show the payment address". The extension converts the order total to a decimal string with the currency's decimal places using `bcmath` (no floats anywhere), converts it with the Suawave rate if the order is not in USD, calls `GET {api}/{ticker}/create/?callback=...&address=<wallet of that network>&pending=1`, and stores the address, amount, quote, nonce and coin in `suawave_payment`. The order gets the waiting status. Clicking again for the same quote and coin reuses the stored address. A different total, currency or coin chosen by the customer creates a new address. A renewal under the generic option keeps the coin of the order's earlier attempt; if the wallet of that network was removed, the customer gets a clear error naming the coin and no address is created, the coin is never switched silently.
 2. The page shows the amount, the address and a QR code containing the deposit address. The QR code is drawn in the browser by the bundled `qrcode.js`. Nothing is sent to a QR service.
 3. The gateway calls your callback URL. A `pending=1` callback only records "detected" and shows a message. It never marks the order paid. A `pending=0` callback adds `value_coin` to the amount received. When the sum reaches the order amount, the order gets your "paid" status through `model_checkout_order->addHistory()`. A smaller deposit leaves the order waiting and adds an order history entry (amount received, outstanding, transaction hash); later deposits add up, and the completing deposit adds the final entry with the total. A larger deposit also counts as paid.
 4. The checkout page polls a local status endpoint (it reads your database only) and goes to the success page once the order is paid. The browser can never mark an order paid.
@@ -73,9 +82,9 @@ The create answer carries `expires_at` (24h by default on the gateway). The exte
 
 ## Callback verification
 
-Per the gateway's public API: header `x-ca-signature` is a base64 RSA-SHA256 (PKCS1 v1.5) signature over the exact full request URL for a GET callback (your configured origin plus the received request URI, query order preserved) or over the raw body for a POST callback (form or JSON). The extension asks for GET callbacks.
+Per the gateway's public API: header `x-ca-signature` is a base64 RSA-SHA256 (PKCS1 v1.5) signature over the exact full request URL for a GET callback (`https://<shop host>` from the store URL plus the received request URI, query order preserved) or over the raw body for a POST callback (form or JSON). The extension asks for GET callbacks.
 
-- Missing, malformed or wrong signature: HTTP 401, nothing is read or changed, no `*ok*`.
+- Missing, malformed or wrong signature: HTTP 401, nothing is read or changed, no `*ok*`. A wrong signature first gets one check against a refetched key candidate (see Settings).
 - Valid signature but the address is unknown: acknowledged without effect. The `coin`, `address_out`, `order` and `nonce` of a GET callback must match the stored payment, otherwise HTTP 400.
 - Amounts must be plain decimal strings (`1e2`, signs and commas are refused).
 - Every event is deduplicated by `uuid` in `suawave_event` (unique key) inside one database transaction together with the order update. A repeated delivery answers `*ok*` and changes nothing. A new `uuid` is a new deposit and is added. If saving the order status fails, the transaction rolls back and HTTP 500 makes the gateway retry.
@@ -87,7 +96,7 @@ Events treated as paid: only a verified confirmed callback (`pending=0`) whose a
 
 ## Limits to know about
 
-- One order currency per installation, no conversion.
+- Non-USD orders depend on the Suawave rate at the moment the address is created; the customer pays the converted amount shown.
 - The QR code encodes the plain deposit address. The amount is shown next to it and is not part of the QR payload.
 - The amount is shown as stored. A USDT or USDC amount with more than 6 decimals would be shown rounded up to 6 (never half up), so paying the shown amount always covers the stored amount; the callback is matched against the exact stored amount. Order history entries show deposits and totals exactly, without trailing zeros.
 - Funds sent to the address of a superseded attempt pay the order only while it is unpaid and the attempt's amount still equals the order total; otherwise they are recorded on that attempt and reported in the order history for manual reconciliation.
@@ -108,7 +117,9 @@ They also drive the payment window through `CheckoutService`, `CallbackProcessor
 
 `CatalogControllerTest` drives the real catalog controller (`confirm()` and `status()`) with small OpenCart stubs for the registry, loader, config, order model and `addHistory()`: a payment right after the renewal or during its create request keeps the paid status, and no history is written for a paid order.
 
-Test mode is covered by `CallbackProcessorTest` (a `livemode=0` callback refused in live mode, a callback without it refused in test mode, signature checked first), `CatalogControllerTest` (the testapi base URL, the test-mode history entry and the key used per mode) and `AdminTestModeTest` (saving fetches and validates the test key, the settings notice).
+Test mode is covered by `CallbackProcessorTest` (a `livemode=0` callback refused in live mode, a callback without it refused in test mode, signature checked first) and `CatalogControllerTest` (the testapi base URL, the test-mode history entry and the key used per mode).
+
+The merchant-facing design is covered by `NetworksTest` (TRON base58check with a bad checksum, `0x` addresses, the EIP-55 test vectors with Keccak-256 digests, coin selection for none, one or several wallets, the https shop URL), `AdminSettingsTest` (only wallets, title, test mode and status are saved, per-field address errors, at least one wallet, the key fetch per mode inside the 5 minute slot with the retry minutes, the EIP-55 refusal message, the schema check before the key state is read, a test key refused as live key, an old pasted key kept, the legacy payout moved into its wallet field), `CatalogModelTest` (no option without a wallet or a key, one option with the title for one coin, one option per coin otherwise, the refetch cooldown), `CallbackKeysTest` (first fetch per mode, cooldown, one request for concurrent first acquisitions, every fetch inside the same 5 minute window with the countdown, the candidate kept during the cooldown and pinned only after a verified callback, a forged callback that does not block the rotated key, the atomic claim statements) and `CatalogControllerTest` (the chosen coin picks the ticker, wallet and callback URL; a coin without a wallet is refused; a EUR order converted once and kept while the rate moves; a rotated key pinned by a verified callback; no key means HTTP 503; KWD and JPY precision in quote and callback; an admin-raised total not paid by the old quote and quoted again; the schema check on every catalog entry).
 
 Not covered without a store: the rest of the admin controller and language files, real MySQL locking and SQL execution, and the checkout JavaScript (the template is only checked textually).
 

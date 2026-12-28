@@ -4,6 +4,7 @@
         <arguments>
             <argument name="messages" xsi:type="array">
                 <item name="suawave_test_mode" xsi:type="string">Suawave\Payment\Model\TestModeNotice</item>
+                <item name="suawave_setup" xsi:type="string">Suawave\Payment\Model\SetupNotice</item>
             </argument>
         </arguments>
     </type>

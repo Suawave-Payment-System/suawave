@@ -11,8 +11,7 @@ final class CheckoutService
     public function __construct(
         private readonly GatewayClient $client,
         private readonly PaymentStore $store,
-        private readonly string $ticker,
-        private readonly string $payoutAddress,
+        private readonly array $payouts,
         private readonly string $callbackBaseUrl,
         private $clock = null,
         private readonly ?OrderGateway $orders = null,
@@ -21,31 +20,33 @@ final class CheckoutService
     ) {
     }
 
-    public function begin(int $cartId, string $amount): PaymentRecord
+    public function begin(int $cartId, string $ticker, Quote $quote): PaymentRecord
     {
-        if (!Decimal::isPositive($amount)) {
-            throw new GatewayException('the order amount is not a positive decimal');
+        $payout = (string) ($this->payouts[$ticker] ?? '');
+        if ($payout === '') {
+            throw new CoinUnavailable('the coin ' . $ticker . ' is not available, its wallet is not set');
         }
         $current = $this->store->findByCartId($cartId);
-        if ($current !== null && ($current->status === PaymentRecord::PAID || $this->reusable($current, $amount))) {
+        if ($current !== null && ($current->status === PaymentRecord::PAID || $this->reusable($current, $ticker, $quote))) {
             return $current;
         }
+        $amount = $this->amountFor($ticker, $quote);
         $nonce = bin2hex(random_bytes(16));
         $callbackUrl = $this->callbackBaseUrl
             . (str_contains($this->callbackBaseUrl, '?') ? '&' : '?')
             . http_build_query(['cart' => (string) $cartId, 'nonce' => $nonce], '', '&', PHP_QUERY_RFC3986);
-        $created = $this->client->createAddress($this->ticker, $this->payoutAddress, $callbackUrl);
+        $created = $this->client->createAddress($ticker, $payout, $callbackUrl);
         if (Decimal::compare($amount, $created->minimum) < 0) {
             throw new GatewayException('the order amount is below the minimum of ' . $created->minimum);
         }
-        return $this->store->transactional(function () use ($cartId, $amount, $nonce, $created): PaymentRecord {
+        return $this->store->transactional(function () use ($cartId, $ticker, $quote, $amount, $nonce, $created): PaymentRecord {
             $rows = $this->store->lockCart($cartId);
             $paid = CartAttempts::paid($rows);
             if ($paid !== null) {
                 return $paid;
             }
             $latest = CartAttempts::current($rows);
-            if ($latest !== null && $this->reusable($latest, $amount)) {
+            if ($latest !== null && $this->reusable($latest, $ticker, $quote)) {
                 return $latest;
             }
             if ($latest !== null) {
@@ -56,14 +57,16 @@ final class CheckoutService
                 $cartId,
                 $orderId,
                 $nonce,
-                $this->ticker,
+                $ticker,
                 $created->addressIn,
                 $created->addressOut,
                 $amount,
                 $created->minimum,
                 '0',
                 PaymentRecord::AWAITING,
-                $created->expiresAt
+                $created->expiresAt,
+                $quote->label(),
+                ShopUrl::signedOrigin($this->callbackBaseUrl)
             );
             $this->store->save($record);
             if ($orderId > 0 && $this->orders !== null && $this->labels !== null) {
@@ -73,13 +76,23 @@ final class CheckoutService
         });
     }
 
-    public function resume(int $cartId): ?PaymentRecord
+    public function resume(int $cartId, ?Quote $orderQuote = null): ?PaymentRecord
     {
         $current = $this->store->findByCartId($cartId);
         if ($current === null) {
             return null;
         }
-        return $this->begin($cartId, $current->amount);
+        $quote = $orderQuote ?? Quote::fromLabel($current->quote) ?? new Quote($current->amount, 'USD');
+        return $this->begin($cartId, $current->ticker, $quote);
+    }
+
+    public function amountFor(string $ticker, Quote $quote): string
+    {
+        if ($quote->isUsd()) {
+            return $quote->total;
+        }
+        $converted = $this->client->convert($ticker, $quote->total, $quote->currency);
+        return Decimal::display($converted, Decimal::displayPlaces($ticker));
     }
 
     public function attachOrder(PaymentRecord $record, int $orderId): PaymentRecord
@@ -95,11 +108,12 @@ final class CheckoutService
         });
     }
 
-    private function reusable(PaymentRecord $record, string $amount): bool
+    private function reusable(PaymentRecord $record, string $ticker, Quote $quote): bool
     {
-        return $record->isOpen($this->now())
-            && $record->amount === $amount
-            && $record->ticker === $this->ticker;
+        if (!$record->isOpen($this->now()) || $record->ticker !== $ticker) {
+            return false;
+        }
+        return $record->quote !== '' ? $record->quote === $quote->label() : $record->amount === $quote->total;
     }
 
     private function now(): int

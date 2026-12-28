@@ -65,17 +65,52 @@ final class InstructionsTemplateTest extends TestCase
         self::assertStringContainsString(self::QR, $html);
         self::assertStringContainsString(gmdate('Y-m-d H:i', $deadline) . ' (UTC)', $html);
         self::assertStringNotContainsString('suawave/payment/renew', $html);
-        self::assertSame(['Pay before' => gmdate('Y-m-d H:i', $deadline) . ' (UTC)'], $this->infoLines());
+        self::assertSame([
+            'Coin' => 'USDT on TRON (TRC20)',
+            'Amount' => '25.00 USDT',
+            'Deposit address' => AttemptHarness::OLD_ADDRESS,
+            'Pay before' => gmdate('Y-m-d H:i', $deadline) . ' (UTC)',
+        ], $this->infoLines());
+    }
+
+    public function testPartlyPaidOrderShowsWhatIsStillToPayInThePaymentInformation(): void
+    {
+        $this->deadlineIn(3600);
+        $this->shop->order->payment->info[ExpectedPayment::RECEIVED] = '10.000000';
+        $lines = $this->infoLines();
+        self::assertSame('10.00 USDT', $lines['Received so far']);
+        self::assertSame('15.00 USDT', $lines['Still to pay']);
+        self::assertSame(AttemptHarness::OLD_ADDRESS, $lines['Deposit address']);
+    }
+
+    public function testCoveredOrderHidesTheAddressInThePaymentInformation(): void
+    {
+        $this->deadlineIn(3600);
+        $this->shop->order->payment->info[ExpectedPayment::RECEIVED] = '25.000000';
+        $lines = $this->infoLines();
+        self::assertSame('Amount received, awaiting confirmation', $lines['Payment']);
+        self::assertArrayNotHasKey('Deposit address', $lines);
+    }
+
+    public function testPaymentInformationTemplateShowsTheLogoAndTheLines(): void
+    {
+        $this->deadlineIn(3600);
+        $block = new InfoBlock($this->context, $this->formatter, ['info' => $this->shop->order->payment]);
+        $block->setTemplate('Suawave_Payment::info/suawave.phtml');
+        $html = $block->toHtml();
+        self::assertStringContainsString('static/Suawave_Payment/images/suawave-logo.png', $html);
+        self::assertStringContainsString(AttemptHarness::OLD_ADDRESS, $html);
+        self::assertStringContainsString('USDT on TRON (TRC20)', $html);
+        self::assertFileExists(dirname(__DIR__, 2) . '/view/base/web/images/suawave-logo.png');
     }
 
     public function testTestModeOrderShowsTheTestModeLineInThePaymentInformation(): void
     {
         $deadline = $this->deadlineIn(3600);
         $this->shop->order->payment->setAdditionalInformation(Config::TEST_MODE_INFO_KEY, '1');
-        self::assertSame([
-            'Pay before' => gmdate('Y-m-d H:i', $deadline) . ' (UTC)',
-            'Mode' => 'Suawave test mode, no real funds',
-        ], $this->infoLines());
+        $lines = $this->infoLines();
+        self::assertSame(gmdate('Y-m-d H:i', $deadline) . ' (UTC)', $lines['Pay before']);
+        self::assertSame('Suawave test mode, no real funds', $lines['Mode']);
     }
 
     public function testExpiredUnpaidAttemptShowsTheClosedWindowWithTheOrderIdAndARenewForm(): void
@@ -306,7 +341,7 @@ final class InstructionsTemplateTest extends TestCase
         return new class ($scope, $this) extends Config {
             public function __construct(ScopeConfigInterface $scope, private InstructionsTemplateTest $test)
             {
-                parent::__construct($scope);
+                parent::__construct($scope, new StoreStub());
             }
 
             public function client(?int $storeId = null): GatewayClient

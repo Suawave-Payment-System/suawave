@@ -6,6 +6,6 @@ namespace Suawave;
 
 use RuntimeException;
 
-final class GatewayException extends RuntimeException
+class GatewayException extends RuntimeException
 {
 }

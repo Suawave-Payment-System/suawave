@@ -61,7 +61,7 @@ final class PaymentPage
             'deadline' => $this->deadline($record->expiresAt),
             'amount' => Decimal::display($amount, Decimal::displayPlaces($record->ticker)),
             'address' => $record->addressIn,
-            'asset' => $record->ticker,
+            'asset' => Networks::coinLabel($record->ticker),
             'qr_text' => $record->addressIn,
         ];
     }

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Suawave\Tests;
 
+require_once __DIR__ . '/Support/BlocksStubs.php';
+
 use PHPUnit\Framework\TestCase;
 use Suawave\CallbackProcessor;
 use Suawave\CallbackResult;
 use Suawave\GatewayClient;
 use Suawave\OrderLock;
+use Suawave\OrderRecord;
 use Suawave\Tests\Support\FakeDb;
 use Suawave\Tests\Support\FakeWoo;
 use Suawave\WooOrderStore;
@@ -72,10 +75,10 @@ final class PaymentAttemptTest extends TestCase
         });
     }
 
-    private function confirmed(string $nonce, string $address, string $uuid, string $value = '100.000000'): CallbackResult
+    private function confirmed(string $nonce, string $address, string $uuid, string $value = '100.000000', string $coin = 'trc20_usdt'): CallbackResult
     {
         return $this->processor->process(['order' => (string) self::ORDER, 'nonce' => $nonce, 'src' => 'woo'], [
-            'uuid' => $uuid, 'address_in' => $address, 'coin' => 'trc20_usdt', 'pending' => '0',
+            'uuid' => $uuid, 'address_in' => $address, 'coin' => $coin, 'pending' => '0',
             'txid_in' => 'tx-' . $uuid, 'txid_out' => 'out', 'value_coin' => $value,
         ]);
     }
@@ -168,10 +171,13 @@ final class PaymentAttemptTest extends TestCase
 
     private function seedEighteenDecimals(): void
     {
+        FakeWoo::editTotal(self::ORDER, '11.25', 'EUR');
         $order = FakeWoo::order(self::ORDER);
         $order->update_meta_data('_suawave_amount', '12.011183118544993788');
         $order->update_meta_data('_suawave_minimum', '10.000000000000000001');
         $order->update_meta_data('_suawave_received', '1.500000000000000000');
+        $order->update_meta_data('_suawave_quote_total', '11.25');
+        $order->update_meta_data('_suawave_quote_currency', 'EUR');
         $order->delete_meta_data('_suawave_qr');
         $order->save();
     }
@@ -235,6 +241,308 @@ final class PaymentAttemptTest extends TestCase
         $current = $this->store->load('55', $newNonce);
         $this->assertSame([self::NEW_ADDRESS, true], [$current->addressIn, $current->current]);
         $this->assertFalse($this->store->load('55', self::OLD_NONCE)->current);
+    }
+
+    public function testAttemptKeepsTheFiatQuoteItWasMadeFor(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '10.123', 'kwd');
+        $this->renew();
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('10.123', $order->meta['_suawave_quote_total']);
+        $this->assertSame('KWD', $order->meta['_suawave_quote_currency']);
+        $this->assertSame('', $order->meta[WooOrderStore::PREVIOUS_ATTEMPTS][0]['quote_total']);
+        $current = $this->store->load('55', $order->meta['_suawave_nonce']);
+        $this->assertSame(['10.123', 'KWD', '10.123', 'kwd'], [$current->quoteTotal, $current->quoteCurrency, $current->orderTotal, $current->orderCurrency]);
+        $this->assertTrue($current->quoteMatchesOrder());
+    }
+
+    public function testCallbackForTheOldQuoteDoesNotPayAnOrderWhoseTotalWasRaised(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '25.00');
+        $this->renew();
+        $nonce = FakeWoo::order(self::ORDER)->meta['_suawave_nonce'];
+        FakeWoo::editTotal(self::ORDER, '120.00');
+        $this->assertSame(200, $this->confirmed($nonce, self::NEW_ADDRESS, '60000000-0000-0000-0000-000000000001')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame([], $order->completedWith);
+        $this->assertSame('100.000000', $order->meta['_suawave_received']);
+        $this->assertArrayNotHasKey(WooOrderStore::PAID_NONCE, $order->meta);
+        $this->assertCount(1, $this->notesLike('Confirmed deposit of 100.00'));
+        $notes = $this->notesLike('did not mark this order paid');
+        $this->assertCount(1, $notes);
+        $this->assertStringContainsString('quoted for 25.00 USD, the order is now 120.00 USD', $notes[0]);
+        $this->assertSame(200, $this->confirmed($nonce, self::NEW_ADDRESS, '60000000-0000-0000-0000-000000000001')->status);
+        $this->assertCount(1, $this->notesLike('did not mark this order paid'));
+    }
+
+    public function testCallbackDoesNotPayWhenTheOrderCurrencyChanged(): void
+    {
+        $this->renew();
+        $nonce = FakeWoo::order(self::ORDER)->meta['_suawave_nonce'];
+        FakeWoo::editTotal(self::ORDER, '100.00', 'EUR');
+        $this->confirmed($nonce, self::NEW_ADDRESS, '61000000-0000-0000-0000-000000000001');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertCount(1, $this->notesLike('the order is now 100.00 EUR'));
+    }
+
+    public function testLoweredTotalAlsoNeedsAFreshQuote(): void
+    {
+        $this->renew();
+        $nonce = FakeWoo::order(self::ORDER)->meta['_suawave_nonce'];
+        FakeWoo::editTotal(self::ORDER, '60.00');
+        $this->confirmed($nonce, self::NEW_ADDRESS, '62000000-0000-0000-0000-000000000001');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertCount(1, $this->notesLike('did not mark this order paid'));
+    }
+
+    public function testPartialDepositOnAChangedOrderIsRecordedWithoutAMismatchNote(): void
+    {
+        $this->renew();
+        $nonce = FakeWoo::order(self::ORDER)->meta['_suawave_nonce'];
+        FakeWoo::editTotal(self::ORDER, '120.00');
+        $this->confirmed($nonce, self::NEW_ADDRESS, '63000000-0000-0000-0000-000000000001', '40.000000');
+        $this->assertSame('40.000000', FakeWoo::order(self::ORDER)->meta['_suawave_received']);
+        $this->assertSame([], $this->notesLike('did not mark this order paid'));
+    }
+
+    private function openFor(string $amount, string $ticker = 'trc20/usdt'): string
+    {
+        $order = FakeWoo::order(self::ORDER);
+        if ($order->status !== 'pending') {
+            $order->update_status('pending');
+        }
+        $outcome = $this->payments()->open(FakeWoo::order(self::ORDER), $this->client(), $ticker, 'TPayout', $amount);
+        $this->assertSame(WooPayments::RENEWED, $outcome);
+        return (string) FakeWoo::order(self::ORDER)->meta['_suawave_nonce'];
+    }
+
+    private function raisedOrderWithTwoQuotes(): array
+    {
+        $first = $this->openFor('100.00');
+        FakeWoo::editTotal(self::ORDER, '150.00');
+        $second = $this->openFor('150.00');
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('150.00', $order->meta['_suawave_quote_total']);
+        $this->assertSame('100.00', end($order->meta[WooOrderStore::PREVIOUS_ATTEMPTS])['quote_total']);
+        return [$first, $second];
+    }
+
+    public function testCreditOnTheNewQuoteFirstThenTheOldAttemptPaysOnceTheBalanceCoversTheCurrentQuote(): void
+    {
+        [$first, $second] = $this->raisedOrderWithTwoQuotes();
+        $this->confirmed($second, self::NEW_ADDRESS, '64000000-0000-0000-0000-000000000001', '100.000000');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame([], $this->notesLike('did not mark this order paid'));
+        $this->confirmed($first, self::NEW_ADDRESS, '64000000-0000-0000-0000-000000000002', '50.000000');
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('processing', $order->status);
+        $this->assertSame('150.000000', $order->meta['_suawave_received']);
+        $this->assertCount(1, $order->completedWith);
+    }
+
+    public function testCreditOnTheOldAttemptFirstThenTheNewQuotePaysOnceTheBalanceCoversIt(): void
+    {
+        [$first, $second] = $this->raisedOrderWithTwoQuotes();
+        $this->confirmed($first, self::NEW_ADDRESS, '65000000-0000-0000-0000-000000000001', '100.000000');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame('100.000000', FakeWoo::order(self::ORDER)->meta['_suawave_received']);
+        $this->assertSame([], $this->notesLike('did not mark this order paid'));
+        $this->confirmed($second, self::NEW_ADDRESS, '65000000-0000-0000-0000-000000000002', '50.000000');
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('processing', $order->status);
+        $this->assertSame($second, $order->meta[WooOrderStore::PAID_NONCE]);
+    }
+
+    public function testOldAttemptAloneNeverPaysTheRaisedOrderEvenWhenItCoversItsOwnQuote(): void
+    {
+        [$first] = $this->raisedOrderWithTwoQuotes();
+        $this->confirmed($first, self::NEW_ADDRESS, '66000000-0000-0000-0000-000000000001', '120.000000');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->confirmed($first, self::NEW_ADDRESS, '66000000-0000-0000-0000-000000000002', '30.000000');
+        $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
+    }
+
+    public function testRenewalWhoseQuoteIsAlreadyCoveredByTheReceivedCreditPaysTheOrder(): void
+    {
+        $first = $this->openFor('100.00');
+        FakeWoo::editTotal(self::ORDER, '150.00');
+        $this->confirmed($first, self::NEW_ADDRESS, '67000000-0000-0000-0000-000000000001', '160.000000');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        FakeWoo::order(self::ORDER)->update_status('pending');
+        $this->assertSame(WooPayments::ALREADY_PAID, $this->payments()->open(FakeWoo::order(self::ORDER), $this->client(), 'trc20/usdt', 'TPayout', '150.00'));
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('processing', $order->status);
+        $this->assertCount(1, $order->completedWith);
+        $this->assertSame($order->meta['_suawave_nonce'], $order->meta[WooOrderStore::PAID_NONCE]);
+        $this->assertCount(1, $this->notesLike('did not mark this order paid'));
+        $this->assertCount(1, $this->notesLike('cover the new quote of 150.00 for the current order total of 150.00 USD'));
+        $this->assertSame(200, $this->confirmed($first, self::NEW_ADDRESS, '67000000-0000-0000-0000-000000000002', '1.000000')->status);
+        $this->assertCount(1, FakeWoo::order(self::ORDER)->completedWith);
+        $this->assertCount(1, $this->notesLike('reconcile'));
+    }
+
+    public function testRenewalThatTheCreditDoesNotCoverStaysOnHold(): void
+    {
+        $first = $this->openFor('100.00');
+        FakeWoo::editTotal(self::ORDER, '150.00');
+        $this->confirmed($first, self::NEW_ADDRESS, '68000000-0000-0000-0000-000000000001', '100.000000');
+        $this->openFor('150.00');
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('100.000000', $order->meta['_suawave_received']);
+        $this->assertSame([], $order->completedWith);
+    }
+
+    public function testOnlyTheCurrentAttemptAmountIsTheThresholdAfterARateChange(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '100.00', 'EUR');
+        $first = $this->openFor('100.000000');
+        $second = $this->openFor('120.000000');
+        $this->assertSame(200, $this->confirmed($second, self::NEW_ADDRESS, '70000000-0000-0000-0000-000000000001', '100.000000')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('100.000000', $order->meta['_suawave_received']);
+        $this->assertSame([], $this->notesLike('did not mark this order paid'));
+        $this->assertSame(200, $this->confirmed($first, self::NEW_ADDRESS, '70000000-0000-0000-0000-000000000002', '10.000000')->status);
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame(200, $this->confirmed($second, self::NEW_ADDRESS, '70000000-0000-0000-0000-000000000003', '10.000000')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('processing', $order->status);
+        $this->assertSame('120.000000', $order->meta['_suawave_received']);
+    }
+
+    public function testOldAttemptAloneDoesNotPayTheRenewedQuoteAfterARateChange(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '100.00', 'EUR');
+        $first = $this->openFor('100.000000');
+        $this->openFor('120.000000');
+        $this->confirmed($first, self::NEW_ADDRESS, '71000000-0000-0000-0000-000000000001', '100.000000');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame([], FakeWoo::order(self::ORDER)->completedWith);
+    }
+
+    public function testDepositInAnotherCoinNeverCountsAndLeavesANote(): void
+    {
+        $usdc = $this->openFor('100.00', 'bep20/usdc');
+        $usdt = $this->openFor('100.00');
+        $this->assertSame(200, $this->confirmed($usdc, self::NEW_ADDRESS, '72000000-0000-0000-0000-000000000001', '100.000000', 'bep20_usdc')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('0', $order->meta['_suawave_received']);
+        $notes = $this->notesLike('did not count this deposit');
+        $this->assertCount(1, $notes);
+        $this->assertStringContainsString('100.00 in bep20_usdc arrived on the superseded attempt', $notes[0]);
+        $this->assertStringContainsString('waits for a payment in trc20_usdt', $notes[0]);
+        $this->assertSame(200, $this->confirmed($usdt, self::NEW_ADDRESS, '72000000-0000-0000-0000-000000000002', '60.000000')->status);
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame('60.000000', FakeWoo::order(self::ORDER)->meta['_suawave_received']);
+        $this->assertSame(200, $this->confirmed($usdt, self::NEW_ADDRESS, '72000000-0000-0000-0000-000000000003', '40.000000')->status);
+        $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
+    }
+
+    public function testDepositsOnTheCurrentCoinSumUpToItsAmount(): void
+    {
+        $usdc = $this->openFor('100.00', 'bep20/usdc');
+        $this->confirmed($usdc, self::NEW_ADDRESS, '73000000-0000-0000-0000-000000000001', '50.000000', 'bep20_usdc');
+        $this->confirmed($usdc, self::NEW_ADDRESS, '73000000-0000-0000-0000-000000000002', '60.000000', 'bep20_usdc');
+        $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
+    }
+
+    public function testRenewalInAnotherCoinIgnoresTheEarlierCoinsCredit(): void
+    {
+        $usdc = $this->openFor('100.00', 'bep20/usdc');
+        $this->confirmed($usdc, self::NEW_ADDRESS, '74000000-0000-0000-0000-000000000001', '50.000000', 'bep20_usdc');
+        $this->openFor('100.00');
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('0', $order->meta['_suawave_received']);
+        $this->assertSame([], $order->completedWith);
+    }
+
+    public function testReplayedDepositIsCountedOnce(): void
+    {
+        $nonce = $this->openFor('120.000000');
+        $this->assertSame(200, $this->confirmed($nonce, self::NEW_ADDRESS, '75000000-0000-0000-0000-000000000001', '100.000000')->status);
+        $this->assertSame(200, $this->confirmed($nonce, self::NEW_ADDRESS, '75000000-0000-0000-0000-000000000001', '100.000000')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('100.000000', $order->meta['_suawave_received']);
+        $this->assertCount(1, $this->notesLike('Confirmed deposit of 100.00'));
+    }
+
+    public function testTotalsRowWithoutAPerCoinSplitCountsForAnOrderThatOnlyUsedOneCoin(): void
+    {
+        $legacy = \Suawave\Totals::fromJson('{"received":"40.00","txids":["a"],"paid":false}');
+        $this->assertSame('40.00', $legacy->credit('trc20_usdt', true));
+        $this->assertSame('0', $legacy->credit('trc20_usdt', false));
+        $next = $legacy->withDeposit('trc20_usdt', '60.00', 'b');
+        $this->assertSame('100.00', $next->credit('trc20_usdt', true));
+        $this->assertSame('60.00', $next->credit('trc20_usdt', false));
+        $this->assertSame('{"received":"100.00","txids":["a","b"],"paid":false,"by_coin":{"trc20_usdt":"60.00"}}', $next->toJson());
+        $this->assertEquals($next, \Suawave\Totals::fromJson($next->toJson()));
+        $this->expectException(\RuntimeException::class);
+        \Suawave\Totals::fromJson('{"received":"1","txids":[],"paid":false,"by_coin":{"x":1}}');
+    }
+
+    public function testLegacyUsdAttemptStillPaysWhileTheOrderTotalEqualsItsAmount(): void
+    {
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '69000000-0000-0000-0000-000000000001')->status);
+        $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
+    }
+
+    public function testLegacyAttemptOnAChangedOrderIsHeldWithANote(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '999.00');
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '69100000-0000-0000-0000-000000000001')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('100.000000', $order->meta['_suawave_received']);
+        $notes = $this->notesLike('started before Suawave 1.1.1');
+        $this->assertCount(1, $notes);
+        $this->assertStringContainsString('The order is now 999.00 USD', $notes[0]);
+    }
+
+    public function testLegacyAttemptInAnotherCurrencyCannotBeCheckedAndIsHeld(): void
+    {
+        FakeWoo::editTotal(self::ORDER, '100.00', 'EUR');
+        $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '69200000-0000-0000-0000-000000000001');
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+        $this->assertCount(1, $this->notesLike('started before Suawave 1.1.1'));
+    }
+
+    public function testQuoteComparisonUsesTheExactDecimals(): void
+    {
+        $record = static fn (string $quote, string $total, string $currency = 'KWD'): OrderRecord => new OrderRecord('n', 'a', 'c', '1', true, $quote, 'KWD', $total, $currency);
+        $this->assertFalse($record('10.123', '10.12')->quoteMatchesOrder());
+        $this->assertTrue($record('10.120', '10.12')->quoteMatchesOrder());
+        $this->assertTrue($record('10.123', '10.123', 'kwd')->quoteMatchesOrder());
+        $this->assertFalse($record('10.123', '10.123', 'BHD')->quoteMatchesOrder());
+        $this->assertFalse($record('10.123', '')->quoteMatchesOrder());
+        $this->assertFalse((new OrderRecord('n', 'a', 'c', '1'))->quoteMatchesOrder());
+        $this->assertTrue((new OrderRecord('n', 'a', 'c', '100.000000', true, '', '', '100.00', 'usd'))->quoteMatchesOrder());
+        $this->assertFalse((new OrderRecord('n', 'a', 'c', '100.000000', true, '', '', '100.00', 'EUR'))->quoteMatchesOrder());
+        $this->assertTrue((new OrderRecord('n', 'a', 'c', '1'))->payable());
+        $plain = new OrderRecord('n', 'a', 'c', '1');
+        $this->assertSame($plain, $plain->latest());
+    }
+
+    public function testEachAttemptKeepsItsCallbackOriginAndLegacyAttemptsFallBackToTheOldConfiguredOrigin(): void
+    {
+        unset($GLOBALS['suawave_test_options'][\Suawave\Config::LEGACY_ORIGIN_OPTION]);
+        $this->assertSame([], $this->store->callbackOrigins('55', self::OLD_NONCE));
+        $GLOBALS['suawave_test_options'][\Suawave\Config::LEGACY_ORIGIN_OPTION] = 'https://public.example';
+        $this->assertSame(['https://public.example'], $this->store->callbackOrigins('55', self::OLD_NONCE));
+
+        $this->renew();
+        $order = FakeWoo::order(self::ORDER);
+        $newNonce = $order->meta['_suawave_nonce'];
+        $this->assertSame('https://shop.example', $order->meta['_suawave_callback_origin']);
+        $this->assertSame(['https://shop.example'], $this->store->callbackOrigins('55', $newNonce));
+        $this->assertSame(['https://public.example'], $this->store->callbackOrigins('55', self::OLD_NONCE));
+        $this->assertSame([], $this->store->callbackOrigins('55', 'ffffffffffffffffffffffffffffffff'));
+        $this->assertSame([], $this->store->callbackOrigins('56', $newNonce));
+        unset($GLOBALS['suawave_test_options'][\Suawave\Config::LEGACY_ORIGIN_OPTION]);
     }
 
     public function testTestModeAttemptMarksTheOrderOnceAndLiveAttemptDoesNot(): void

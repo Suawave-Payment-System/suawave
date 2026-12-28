@@ -6,6 +6,7 @@ namespace Suawave;
 
 use Cache;
 use Configuration;
+use Currency;
 use Db;
 use Message;
 use Order;
@@ -69,6 +70,29 @@ final class PrestashopOrderGateway implements OrderGateway
             throw new RuntimeException('the payment label could not be saved: ' . $db->getMsgError());
         }
         Cache::clean('objectmodel_Order_' . $orderId . '_*');
+    }
+
+    public function orderQuote(int $orderId): ?Quote
+    {
+        Cache::clean('objectmodel_Order_' . $orderId . '_*');
+        $order = new Order($orderId);
+        if (!Validate::isLoadedObject($order)) {
+            return null;
+        }
+        return self::quoteOf($order);
+    }
+
+    public static function quoteOf(Order $order): ?Quote
+    {
+        $currency = new Currency((int) $order->id_currency);
+        if (!Validate::isLoadedObject($currency)) {
+            return null;
+        }
+        try {
+            return Quote::fromAmount((float) $order->getOrdersTotalPaid(), (int) $currency->precision, (string) $currency->iso_code);
+        } catch (GatewayException) {
+            return null;
+        }
     }
 
     public function addNote(int $orderId, string $comment): void

@@ -88,6 +88,43 @@ final class ValidationControllerTest extends TestCase
         $this->assertSame(['awaiting', 56], array_slice($result['records']['TB'], 0, 2));
     }
 
+    public function testRenewalAfterTheOrderTotalChangedQuotesTheNewTotal(): void
+    {
+        foreach (['changed_closed', 'changed_open'] as $scenario) {
+            $result = $this->scenario($scenario);
+
+            $this->assertSame(self::CONFIRMATION, $result['redirect'], $scenario);
+            $this->assertSame(1, $result['requests'], $scenario);
+            $this->assertSame('superseded', $result['records']['TA'][0], $scenario);
+            $this->assertSame('25.00 USD', $result['records']['TA'][4], $scenario);
+            $this->assertSame(['awaiting', 55], array_slice($result['records']['TB'], 0, 2), $scenario);
+            $this->assertSame(['100.00', '100.00 USD'], array_slice($result['records']['TB'], 3, 2), $scenario);
+        }
+    }
+
+    public function testRenewalWithTheUnchangedTotalKeepsTheOpenAttempt(): void
+    {
+        $result = $this->scenario('unchanged_open');
+
+        $this->assertSame(self::CONFIRMATION, $result['redirect']);
+        $this->assertSame(0, $result['requests']);
+        $this->assertSame(['TA'], array_keys($result['records']));
+        $this->assertSame('awaiting', $result['records']['TA'][0]);
+    }
+
+    public function testRenewalWhoseCoinLostItsWalletFailsClearlyAndNeverSwitchesCoins(): void
+    {
+        $result = $this->scenario('coin_removed');
+
+        $this->assertSame(self::CONFIRMATION, $result['redirect']);
+        $this->assertSame(0, $result['requests']);
+        $this->assertSame(['TA'], array_keys($result['records']));
+        $this->assertSame('awaiting', $result['records']['TA'][0]);
+        $this->assertSame(['The coin chosen for this order is no longer accepted by the shop, so a new payment address cannot be created. Please contact the shop.'], $result['errors']);
+        $this->assertSame(['suawave: order 55 cannot be renewed: the coin trc20/usdt is not available, its wallet is not set'], $result['log']);
+        $this->assertSame([], $result['writes']);
+    }
+
     private function scenario(string $scenario): array
     {
         $root = dirname(__DIR__);

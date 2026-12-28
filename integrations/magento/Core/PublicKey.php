@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Core;
 
-final class PublicKey
+class PublicKey
 {
     public static function normalize(string $value): string
     {

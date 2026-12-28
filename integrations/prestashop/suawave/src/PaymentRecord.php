@@ -23,7 +23,9 @@ final class PaymentRecord
         public readonly string $minimum,
         public readonly string $received,
         public readonly string $status,
-        public readonly ?int $expiresAt = null
+        public readonly ?int $expiresAt = null,
+        public readonly string $quote = '',
+        public readonly string $callbackOrigin = ''
     ) {
     }
 
@@ -40,7 +42,9 @@ final class PaymentRecord
             $this->minimum,
             $received,
             $status,
-            $this->expiresAt
+            $this->expiresAt,
+            $this->quote,
+            $this->callbackOrigin
         );
     }
 
@@ -57,7 +61,9 @@ final class PaymentRecord
             $this->minimum,
             $this->received,
             $this->status,
-            $this->expiresAt
+            $this->expiresAt,
+            $this->quote,
+            $this->callbackOrigin
         );
     }
 

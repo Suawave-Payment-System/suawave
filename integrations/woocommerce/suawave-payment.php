@@ -3,7 +3,7 @@
  * Plugin Name: Suawave Payments
  * Plugin URI: https://suawave.com/docs
  * Description: Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.
- * Version: 1.0.1
+ * Version: 1.1.1
  * Requires at least: 6.0
  * Requires PHP: 8.3
  * Author: Suawave
@@ -12,7 +12,7 @@
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: suawave-payments
  * WC requires at least: 8.0
- * WC tested up to: 11.3
+ * WC tested up to: 11.4
  */
 
 declare(strict_types=1);
@@ -24,6 +24,15 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/includes/autoload.php';
 
 Suawave\CallbackEndpoint::register();
+Suawave\AdminOrderBox::register();
+
+add_action('plugins_loaded', [Suawave\Config::class, 'upgrade'], 5);
+
+add_filter('plugin_action_links_' . plugin_basename(__FILE__), static function (array $links): array {
+    $url = admin_url('admin.php?page=wc-settings&tab=checkout&section=' . Suawave\WooOrderStore::GATEWAY_ID);
+    array_unshift($links, '<a href="' . esc_url($url) . '">' . esc_html__('Settings', 'suawave-payments') . '</a>');
+    return $links;
+});
 
 add_action('before_woocommerce_init', static function (): void {
     if (class_exists('\Automattic\WooCommerce\Utilities\FeaturesUtil')) {
@@ -54,9 +63,9 @@ add_action('woocommerce_blocks_loaded', static function (): void {
     });
 });
 
-function suawave_create_invoice(string $reference, string $amount): array
+function suawave_create_invoice(string $reference, string $amount, string $ticker = ''): array
 {
-    return Suawave\Invoices::create($reference, $amount);
+    return Suawave\Invoices::create($reference, $amount, $ticker);
 }
 
 function suawave_invoice_is_paid(string $reference): bool

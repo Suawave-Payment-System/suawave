@@ -1,6 +1,6 @@
 {
   "name": "suawave/opencart",
-  "description": "Accept stablecoin payments such as USDT in OpenCart. An order is paid only after a signed callback verifies.",
+  "description": "Accept USDT and USDC payments straight to your own wallet. Enter your wallet address, nothing else to set up.",
   "type": "project",
   "license": "MIT",
   "require": {

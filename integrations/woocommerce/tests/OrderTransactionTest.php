@@ -110,7 +110,7 @@ final class OrderTransactionTest extends TestCase
         $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
         $this->assertSame(['1001'], $this->orders->paidCalls);
         $totals = json_decode($this->db->rows[self::TOTALS_ROW], true);
-        $this->assertSame(['received' => '100.000000', 'txids' => ['tx1', 'tx2'], 'paid' => true], $totals);
+        $this->assertSame(['received' => '100.000000', 'txids' => ['tx1', 'tx2'], 'paid' => true, 'by_coin' => ['trc20_usdt' => '100.000000']], $totals);
     }
 
     public function testDepositAfterThePaidTransitionIsOnlyRecordedForReconciliation(): void

@@ -1,6 +1,7 @@
 <?xml version="1.0"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
-    <preference for="Suawave\Payment\Core\PublicKeyProviderInterface" type="Suawave\Payment\Model\CachedPublicKeyProvider"/>
+    <preference for="Suawave\Payment\Core\PublicKeyProviderInterface" type="Suawave\Payment\Model\CallbackKeyProvider"/>
+    <preference for="Suawave\Payment\Core\CallbackKeyStoreInterface" type="Suawave\Payment\Model\DatabaseKeyStore"/>
     <preference for="Suawave\Payment\Core\PaymentLedgerInterface" type="Suawave\Payment\Model\OrderPaymentLedger"/>
     <preference for="Suawave\Payment\Core\AttemptLedgerInterface" type="Suawave\Payment\Model\OrderPaymentLedger"/>
     <preference for="Suawave\Payment\Core\ProcessedEventStoreInterface" type="Suawave\Payment\Model\DatabaseEventStore"/>

@@ -9,5 +9,16 @@
         "constraint": {
             "PRIMARY": true
         }
+    },
+    "suawave_callback_key": {
+        "column": {
+            "mode": true,
+            "pinned_key": true,
+            "candidate_key": true,
+            "refresh_claimed_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
     }
 }

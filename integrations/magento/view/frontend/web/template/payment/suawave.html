@@ -6,12 +6,29 @@
                data-bind="attr: {'id': getCode()}, value: getCode(), checked: isChecked, click: selectPaymentMethod, visible: isRadioButtonVisible()">
         <label class="label" data-bind="attr: {'for': getCode()}">
             <span data-bind="text: getTitle()"></span>
+            <!-- ko if: getLogoUrl() -->
+            <img class="suawave-logo" data-bind="attr: {src: getLogoUrl()}" alt="Suawave" height="22" style="vertical-align: middle; margin-left: 10px; height: 22px; width: auto;">
+            <!-- /ko -->
         </label>
     </div>
     <div class="payment-method-content">
         <!-- ko foreach: getRegion('messages') -->
         <!-- ko template: getTemplate() --><!-- /ko -->
         <!--/ko-->
+        <p data-bind="i18n: 'You will receive the deposit address and the exact amount after placing the order.'"></p>
+        <!-- ko if: hasCoinChoice() -->
+        <div class="field required suawave-coin">
+            <label class="label" data-bind="attr: {for: getCode() + '_coin'}"><span data-bind="i18n: 'Pay with'"></span></label>
+            <div class="control">
+                <select class="select"
+                        data-bind="attr: {id: getCode() + '_coin', name: 'payment[suawave_ticker]'}, options: getCoins(), optionsText: 'label', optionsValue: 'value', value: selectedCoin">
+                </select>
+            </div>
+        </div>
+        <!-- /ko -->
+        <!-- ko if: getSingleCoinLabel() -->
+        <p><span data-bind="i18n: 'Pay with'"></span>: <strong data-bind="text: getSingleCoinLabel()"></strong></p>
+        <!-- /ko -->
         <div class="payment-method-billing-address">
             <!-- ko foreach: $parent.getRegion(getBillingAddressFormName()) -->
             <!-- ko template: getTemplate() --><!-- /ko -->

@@ -17,9 +17,15 @@ final class SchemaTest extends TestCase
 
         $added = (new Schema($db, 'ps_'))->upgrade();
 
-        $this->assertSame(1, $added);
-        $this->assertStringContainsString("`TABLE_NAME` = 'ps_suawave_payment' AND `COLUMN_NAME` = 'expires_at'", $db->statements[1]);
-        $this->assertSame('ALTER TABLE `ps_suawave_payment` ADD COLUMN `expires_at` INT UNSIGNED NULL DEFAULT NULL AFTER `status`, ADD KEY `expires_at` (`expires_at`)', $db->statements[2]);
+        $this->assertSame(3, $added);
+        $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `ps_suawave_slot`', $db->statements[1]);
+        $this->assertStringContainsString('PRIMARY KEY (`name`)', $db->statements[1]);
+        $this->assertStringContainsString("`TABLE_NAME` = 'ps_suawave_payment' AND `COLUMN_NAME` = 'expires_at'", $db->statements[2]);
+        $this->assertSame('ALTER TABLE `ps_suawave_payment` ADD COLUMN `expires_at` INT UNSIGNED NULL DEFAULT NULL AFTER `status`, ADD KEY `expires_at` (`expires_at`)', $db->statements[3]);
+        $this->assertStringContainsString("`COLUMN_NAME` = 'quote'", $db->statements[4]);
+        $this->assertSame("ALTER TABLE `ps_suawave_payment` ADD COLUMN `quote` VARCHAR(64) NOT NULL DEFAULT '' AFTER `expires_at`", $db->statements[5]);
+        $this->assertStringContainsString("`COLUMN_NAME` = 'callback_origin'", $db->statements[6]);
+        $this->assertSame("ALTER TABLE `ps_suawave_payment` ADD COLUMN `callback_origin` VARCHAR(255) NOT NULL DEFAULT '' AFTER `quote`", $db->statements[7]);
     }
 
     public function testUpgradeIsIdempotent(): void
@@ -51,8 +57,11 @@ final class SchemaTest extends TestCase
 
         $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `ps_suawave_payment`', $db->statements[0]);
         $this->assertStringContainsString('`expires_at` INT UNSIGNED NULL DEFAULT NULL', $db->statements[0]);
+        $this->assertStringContainsString("`quote` VARCHAR(64) NOT NULL DEFAULT ''", $db->statements[0]);
+        $this->assertStringContainsString("`callback_origin` VARCHAR(255) NOT NULL DEFAULT ''", $db->statements[0]);
         $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `ps_suawave_event`', $db->statements[1]);
-        $this->assertCount(4, $db->statements);
+        $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `ps_suawave_slot`', $db->statements[3]);
+        $this->assertCount(7, $db->statements);
     }
 
     public function testOverdueSweepSkipsSupersededRowsAndPaidCarts(): void

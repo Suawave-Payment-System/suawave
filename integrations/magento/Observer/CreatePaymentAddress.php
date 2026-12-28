@@ -25,7 +25,8 @@ class CreatePaymentAddress implements ObserverInterface
         if ($payment === null || $payment->getMethod() !== Config::METHOD_CODE) {
             return;
         }
-        foreach (ExpectedPayment::attemptInfo($this->opener->open($order)) as $key => $value) {
+        $opened = $this->opener->open($order, (string) $payment->getAdditionalInformation(Config::COIN_CHOICE_KEY));
+        foreach (ExpectedPayment::attemptInfo($opened) as $key => $value) {
             $payment->setAdditionalInformation($key, $value);
         }
         if ($this->config->testMode((int) $order->getStoreId())) {

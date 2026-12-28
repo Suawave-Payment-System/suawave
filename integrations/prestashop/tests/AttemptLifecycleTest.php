@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Suawave\Tests;
 
 use Suawave\CallbackProcessor;
+use Suawave\Quote;
 use Suawave\CallbackRequest;
 use Suawave\CheckoutService;
 use Suawave\ExpiryNotifier;
@@ -34,6 +35,7 @@ final class AttemptLifecycleTest extends TestCase
         $this->pair = TestKeyPair::generate();
         $this->store = new InMemoryPaymentStore();
         $this->orders = new RecordingOrderGateway();
+        $this->orders->anyQuote = new Quote('25.00', 'USD');
         $this->processor = new CallbackProcessor(
             new StaticKeyProvider($this->pair->publicPem, $this->pair->publicPem),
             self::ORIGIN,
@@ -46,11 +48,11 @@ final class AttemptLifecycleTest extends TestCase
     public function testRenewalOfAnExpiredAttemptSupersedesItUnderTheCartLock(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
         $this->store->operations = [];
 
-        $second = $service->begin(7, '25.00');
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertNotSame($first->nonce, $second->nonce);
         $this->assertSame('TB', $second->addressIn);
@@ -114,13 +116,13 @@ final class AttemptLifecycleTest extends TestCase
     {
         $transport = new HookedTransport([$this->answer('TA', self::FIRST)]);
         $service = $this->service($transport);
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
         $renewal = new HookedTransport([$this->answer('TB', self::SECOND)], function () use ($first): void {
             $this->assertSame('paid', $this->processor->process($this->confirmed($first, 'u-old', '25.00'))->reason);
         });
 
-        $result = $this->service($renewal)->begin(7, '25.00');
+        $result = $this->service($renewal)->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertSame('TA', $result->addressIn);
         $this->assertSame(PaymentRecord::PAID, $result->status);
@@ -136,13 +138,13 @@ final class AttemptLifecycleTest extends TestCase
     public function testCallbackWaitsForTheCartLockAndSeesTheCompletedRenewal(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
         $seen = null;
         $this->store->onLock = function () use (&$seen): void {
             $seen = $this->store->findByCartId(7)->addressIn;
         };
-        $service->begin(7, '25.00');
+        $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $this->store->onLock = null;
         $this->store->operations = [];
 
@@ -158,7 +160,7 @@ final class AttemptLifecycleTest extends TestCase
     {
         $transport = new ScriptedTransport([$this->answer('TA', self::FIRST)]);
         $service = $this->service($transport);
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->processor->process($this->confirmed($first, 'u-1', '25.00'));
         $this->now = strtotime(self::FIRST) + 99;
 
@@ -172,13 +174,13 @@ final class AttemptLifecycleTest extends TestCase
     public function testExpiryNoteOncePerAttemptAndNeverForASupersededAttemptOfAPaidOrder(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $service->attachOrder($service->begin(7, '25.00'), 55);
+        $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $notifier = new ExpiryNotifier($this->store, $this->orders, 'window closed');
 
         $this->now = strtotime(self::FIRST) + 1;
         $this->assertSame(1, $notifier->sweep($this->now));
         $this->assertSame(0, $notifier->sweep($this->now));
-        $second = $service->begin(7, '25.00');
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $this->assertSame(0, $notifier->sweep($this->now));
 
         $this->processor->process($this->confirmed($second, 'u-new', '25.00'));
@@ -189,9 +191,9 @@ final class AttemptLifecycleTest extends TestCase
     public function testUnnotedAttemptSupersededBeforeItsNoteIsSkippedOnceTheReplacementPaid(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $service->attachOrder($service->begin(7, '25.00'), 55);
+        $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
-        $second = $service->begin(7, '25.00');
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $this->processor->process($this->confirmed($second, 'u-new', '25.00'));
 
         $notifier = new ExpiryNotifier($this->store, $this->orders, 'window closed');
@@ -204,7 +206,7 @@ final class AttemptLifecycleTest extends TestCase
     public function testExpiryNoteChecksPaymentUnderTheLock(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST)]));
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
         $stale = $this->store->findOverdue($this->now);
         $this->processor->process($this->confirmed($first, 'u-1', '25.00'));
@@ -228,12 +230,12 @@ final class AttemptLifecycleTest extends TestCase
             $locked[$label] = in_array('lock:7', $open, true) && !in_array('commit', $open, true);
         };
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]), $labels);
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $notifier = new ExpiryNotifier($this->store, $this->orders, 'window closed', $labels);
 
         $this->now = strtotime(self::FIRST) + 1;
         $this->assertSame(1, $notifier->sweep($this->now));
-        $second = $service->begin(7, '25.00');
+        $second = $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $processor = new CallbackProcessor(new StaticKeyProvider($this->pair->publicPem, $this->pair->publicPem), self::ORIGIN, $this->store, $this->orders, null, $labels);
         $this->assertSame('paid', $processor->process($this->confirmed($second, 'u-new', '25.00'))->reason);
         $this->assertSame('already_paid', $processor->process($this->confirmed($first, 'u-old', '25.00'))->reason);
@@ -254,10 +256,10 @@ final class AttemptLifecycleTest extends TestCase
     {
         $labels = new PaymentLabel('Suawave', new DateTimeZone('UTC'));
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]), $labels);
-        $service->begin(7, '25.00');
+        $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
         $this->now = strtotime(self::FIRST) + 1;
 
-        $service->begin(7, '25.00');
+        $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertSame([], $this->orders->labels);
     }
@@ -265,10 +267,10 @@ final class AttemptLifecycleTest extends TestCase
     public function testTestModeOrderGetsOneTestModeNote(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]), null, true);
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $service->attachOrder($first, 55);
         $this->now = strtotime(self::FIRST) + 1;
-        $service->begin(7, '25.00');
+        $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'));
 
         $this->assertSame([[55, CheckoutService::TEST_ORDER_NOTE]], $this->orders->notes);
         $this->assertStringContainsString('test-mode', CheckoutService::TEST_ORDER_NOTE);
@@ -278,7 +280,7 @@ final class AttemptLifecycleTest extends TestCase
     public function testLiveModeOrderGetsNoTestModeNote(): void
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST)]));
-        $service->attachOrder($service->begin(7, '25.00'), 55);
+        $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
 
         $this->assertSame([], $this->orders->notes);
     }
@@ -286,9 +288,9 @@ final class AttemptLifecycleTest extends TestCase
     private function renewedOrder(): array
     {
         $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $first = $service->attachOrder($service->begin(7, '25.00'), 55);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
         $this->now = strtotime(self::FIRST) + 1;
-        return [$first, $service->begin(7, '25.00')];
+        return [$first, $service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD'))];
     }
 
     private function service(HttpTransport $transport, ?PaymentLabel $labels = null, bool $testMode = false): CheckoutService
@@ -296,8 +298,7 @@ final class AttemptLifecycleTest extends TestCase
         return new CheckoutService(
             new GatewayClient('https://api.example', $transport),
             $this->store,
-            'trc20/usdt',
-            'TPayout',
+            ['trc20/usdt' => 'TPayout'],
             'https://shop.example/cb',
             fn (): int => $this->now,
             $this->orders,

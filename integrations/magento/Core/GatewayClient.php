@@ -64,14 +64,17 @@ class GatewayClient
         return $image;
     }
 
-    public function publicKey(): string
+    public function publicKey(bool $testEnvironment = false): string
     {
         $data = $this->call('/pubkey/', []);
         $key = $data['pubkey'] ?? null;
         if (!is_string($key) || !str_contains($key, 'BEGIN PUBLIC KEY')) {
             throw new GatewayException('gateway returned an unusable public key');
         }
-        return $key;
+        if ((($data['livemode'] ?? null) === '0') !== $testEnvironment) {
+            throw new GatewayException('gateway public key is for the other environment');
+        }
+        return PublicKey::normalize($key);
     }
 
     private function tickerPath(string $ticker, string $operation): string

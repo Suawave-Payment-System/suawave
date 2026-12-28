@@ -9,17 +9,22 @@ use Throwable;
 final class CallbackProcessor
 {
     public function __construct(
-        private readonly SignatureVerifier $verifier,
+        private readonly PublicKeyProvider $keys,
         private readonly string $externalOrigin,
         private readonly PaymentStore $store,
         private readonly OrderGateway $orders,
-        private readonly bool $testMode = false
+        private readonly bool $testMode = false,
+        private readonly string $legacyOrigin = ''
     ) {
     }
 
     public function process(CallbackRequest $request): CallbackOutcome
     {
-        $verdict = $this->verifier->verify($request->signedMessage($this->externalOrigin), $request->signatureHeader);
+        $current = $this->keys->current();
+        if ($current === '') {
+            return CallbackOutcome::rejected(503, 'no_public_key');
+        }
+        $verdict = $this->verdict($current, $request->signedMessage($this->originFor($request)), $request->signatureHeader);
         if ($verdict !== Verdict::Valid) {
             return CallbackOutcome::rejected(401, $verdict->value);
         }
@@ -43,6 +48,46 @@ final class CallbackProcessor
         } catch (Throwable) {
             return CallbackOutcome::rejected(500, 'processing_failed');
         }
+    }
+
+    private function originFor(CallbackRequest $request): string
+    {
+        if ($request->method !== 'GET') {
+            return $this->externalOrigin;
+        }
+        $address = (string) ($request->fields()['address_in'] ?? '');
+        if ($address === '') {
+            return $this->externalOrigin;
+        }
+        try {
+            $record = $this->store->findByAddressIn($address);
+        } catch (Throwable) {
+            return $this->externalOrigin;
+        }
+        if ($record === null) {
+            return $this->externalOrigin;
+        }
+        if ($record->callbackOrigin !== '') {
+            return $record->callbackOrigin;
+        }
+        return $this->legacyOrigin !== '' ? $this->legacyOrigin : $this->externalOrigin;
+    }
+
+    private function verdict(string $current, string $message, ?string $signatureHeader): Verdict
+    {
+        $verdict = (new SignatureVerifier($current))->verify($message, $signatureHeader);
+        if ($verdict !== Verdict::InvalidSignature) {
+            return $verdict;
+        }
+        $candidate = $this->keys->candidate();
+        if ($candidate === '' || $candidate === $current) {
+            return $verdict;
+        }
+        if ((new SignatureVerifier($candidate))->verify($message, $signatureHeader) !== Verdict::Valid) {
+            return $verdict;
+        }
+        $this->keys->pin($candidate);
+        return Verdict::Valid;
     }
 
     private function apply(CallbackRequest $request, array $fields, array $event): CallbackOutcome
@@ -77,7 +122,7 @@ final class CallbackProcessor
             return CallbackOutcome::acknowledged('underpaid');
         }
         $payable = $this->orders->currentPayable($record->orderId);
-        if ($payable === null || $payable['ticker'] !== $record->ticker || Decimal::compare($payable['amount'], $record->amount) !== 0) {
+        if ($payable === null || !CheckoutService::quotes($record, $payable)) {
             $this->store->save($record->with($received, $record->status));
             $this->orders->addNote($record->orderId, 'Suawave payment of ' . Decimal::plain($received) . ' received for a quote of ' . Decimal::plain($record->amount) . ' that no longer matches the order total. The order was not marked paid, review it manually.');
             return CallbackOutcome::acknowledged('order_changed');

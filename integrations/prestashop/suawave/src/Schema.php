@@ -6,10 +6,12 @@ namespace Suawave;
 
 final class Schema
 {
-    public const VERSION = '2';
+    public const VERSION = '5';
 
     private const COLUMNS = [
         'expires_at' => 'ADD COLUMN `expires_at` INT UNSIGNED NULL DEFAULT NULL AFTER `status`, ADD KEY `expires_at` (`expires_at`)',
+        'quote' => "ADD COLUMN `quote` VARCHAR(64) NOT NULL DEFAULT '' AFTER `expires_at`",
+        'callback_origin' => "ADD COLUMN `callback_origin` VARCHAR(255) NOT NULL DEFAULT '' AFTER `quote`",
     ];
 
     public function __construct(
@@ -35,6 +37,8 @@ final class Schema
             . "`received` VARCHAR(64) NOT NULL DEFAULT '0', "
             . '`status` VARCHAR(16) NOT NULL, '
             . '`expires_at` INT UNSIGNED NULL DEFAULT NULL, '
+            . "`quote` VARCHAR(64) NOT NULL DEFAULT '', "
+            . "`callback_origin` VARCHAR(255) NOT NULL DEFAULT '', "
             . '`date_add` DATETIME NOT NULL, '
             . 'PRIMARY KEY (`id_payment`), '
             . 'UNIQUE KEY `address_in` (`address_in`), '
@@ -60,6 +64,7 @@ final class Schema
         if (!$this->hasTable('suawave_payment')) {
             return $added;
         }
+        $this->createSlotTable();
         foreach (self::COLUMNS as $column => $change) {
             if ($this->hasColumn('suawave_payment', $column)) {
                 continue;
@@ -68,6 +73,18 @@ final class Schema
             $added++;
         }
         return $added;
+    }
+
+    private function createSlotTable(): void
+    {
+        $this->db->execute(
+            'CREATE TABLE IF NOT EXISTS `' . $this->prefix . 'suawave_slot` ('
+            . '`name` VARCHAR(32) NOT NULL, '
+            . '`claimed_at` INT UNSIGNED NOT NULL DEFAULT 0, '
+            . '`claims` INT UNSIGNED NOT NULL DEFAULT 0, '
+            . 'PRIMARY KEY (`name`)'
+            . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+        );
     }
 
     private function hasTable(string $table): bool

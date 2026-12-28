@@ -16,19 +16,17 @@ final class CheckoutService
     ) {
     }
 
-    public function begin(int $orderId, string $amount, ?callable $underLock = null): PaymentRecord
+    public function begin(int $orderId, Quote $quote, ?callable $underLock = null): PaymentRecord
     {
-        if (!Decimal::isPositive($amount)) {
-            throw new GatewayException('the order amount is not a positive decimal');
-        }
         $existing = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
-        if (!$this->needsNewAttempt($existing, $amount)) {
+        $this->refuseAnotherCoin($existing);
+        if (!$this->needsNewAttempt($existing, $quote)) {
             if ($underLock === null) {
                 return $existing;
             }
-            $kept = $this->store->withOrderLock($orderId, function () use ($orderId, $amount, $underLock): ?PaymentRecord {
+            $kept = $this->store->withOrderLock($orderId, function () use ($orderId, $quote, $underLock): ?PaymentRecord {
                 $current = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
-                if ($this->needsNewAttempt($current, $amount)) {
+                if ($this->needsNewAttempt($current, $quote)) {
                     return null;
                 }
                 $underLock($current, false);
@@ -42,6 +40,7 @@ final class CheckoutService
         $callbackUrl = $this->callbackBaseUrl
             . (str_contains($this->callbackBaseUrl, '?') ? '&' : '?')
             . http_build_query(['order' => (string) $orderId, 'nonce' => $nonce], '', '&', PHP_QUERY_RFC3986);
+        $amount = $quote->isUsd() ? $quote->total : $this->client->convert($this->ticker, $quote->total, $quote->currency);
         $created = $this->client->createAddress($this->ticker, $this->payoutAddress, $callbackUrl);
         if (Decimal::compare($amount, $created->minimum) < 0) {
             throw new GatewayException('the order amount is below the minimum of ' . $created->minimum);
@@ -56,16 +55,20 @@ final class CheckoutService
             $created->minimum,
             '0',
             PaymentRecord::AWAITING,
-            $created->expiresAt
+            $created->expiresAt,
+            null,
+            $quote->label(),
+            ShopUrl::origin($this->callbackBaseUrl)
         );
-        return $this->store->withOrderLock($orderId, function () use ($orderId, $amount, $record, $underLock): PaymentRecord {
+        return $this->store->withOrderLock($orderId, function () use ($orderId, $quote, $record, $underLock): PaymentRecord {
             $current = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
-            if (!$this->needsNewAttempt($current, $amount)) {
+            if (!$this->needsNewAttempt($current, $quote)) {
                 if ($underLock !== null) {
                     $underLock($current, false);
                 }
                 return $current;
             }
+            $this->refuseAnotherCoin($current);
             if ($current !== null) {
                 $locked = $this->store->lockByAddressIn($current->addressIn);
                 if ($locked !== null && $locked->status !== PaymentRecord::PAID) {
@@ -81,7 +84,23 @@ final class CheckoutService
         });
     }
 
-    private function needsNewAttempt(?PaymentRecord $current, string $amount): bool
+    public static function quotes(PaymentRecord $record, Quote $quote): bool
+    {
+        if ($record->quote !== '') {
+            $stored = Quote::fromLabel($record->quote);
+            return $stored !== null && $stored->currency === $quote->currency && Decimal::compare($stored->total, $quote->total) === 0;
+        }
+        return $quote->isUsd() && $record->amount === $quote->total;
+    }
+
+    private function refuseAnotherCoin(?PaymentRecord $current): void
+    {
+        if ($current !== null && $current->status !== PaymentRecord::PAID && $current->ticker !== $this->ticker) {
+            throw new GatewayException('order ' . $current->orderId . ' is paid in ' . $current->ticker . ', not ' . $this->ticker);
+        }
+    }
+
+    private function needsNewAttempt(?PaymentRecord $current, Quote $quote): bool
     {
         if ($current === null) {
             return true;
@@ -89,7 +108,7 @@ final class CheckoutService
         if ($current->status === PaymentRecord::PAID) {
             return false;
         }
-        if ($current->status === PaymentRecord::SUPERSEDED || $current->amount !== $amount || $current->ticker !== $this->ticker) {
+        if ($current->status === PaymentRecord::SUPERSEDED || !self::quotes($current, $quote) || $current->ticker !== $this->ticker) {
             return true;
         }
         return $current->status !== PaymentRecord::DETECTED && $current->isClosed($this->now());

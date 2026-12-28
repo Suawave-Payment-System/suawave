@@ -12,5 +12,5 @@ interface OrderGateway
 
     public function addCustomerNote(int $orderId, string $comment): void;
 
-    public function currentPayable(int $orderId): ?array;
+    public function currentPayable(int $orderId): ?Quote;
 }

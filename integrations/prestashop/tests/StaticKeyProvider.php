@@ -9,8 +9,9 @@ use Suawave\PublicKeyProvider;
 final class StaticKeyProvider implements PublicKeyProvider
 {
     public int $refreshes = 0;
+    public array $pinned = [];
 
-    public function __construct(private readonly string $cached, private readonly string $fresh)
+    public function __construct(private string $cached, private readonly string $fresh)
     {
     }
 
@@ -19,9 +20,15 @@ final class StaticKeyProvider implements PublicKeyProvider
         return $this->cached;
     }
 
-    public function refresh(): string
+    public function candidate(): string
     {
         $this->refreshes++;
-        return $this->fresh;
+        return $this->fresh !== $this->cached ? $this->fresh : '';
+    }
+
+    public function pin(string $pem): void
+    {
+        $this->pinned[] = $pem;
+        $this->cached = $pem;
     }
 }

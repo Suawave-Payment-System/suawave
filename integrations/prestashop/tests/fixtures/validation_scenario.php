@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Suawave {
     final class PrestashopRuntime
     {
-        public const CURRENCY = 'SUAWAVE_CURRENCY';
         public const AWAITING_STATE = 'SUAWAVE_OS_AWAITING';
 
         public static function isConfigured(): bool
@@ -15,7 +14,12 @@ namespace Suawave {
 
         public static function setting(string $name): string
         {
-            return [self::CURRENCY => 'USD', self::AWAITING_STATE => '9'][$name] ?? '';
+            return [self::AWAITING_STATE => '9'][$name] ?? '';
+        }
+
+        public static function coins(): array
+        {
+            return ['trc20/usdt' => 'USDT on TRON (TRC20)'];
         }
 
         public static function store(): PaymentStore
@@ -105,6 +109,11 @@ namespace {
     {
         public $id = 1;
         public $iso_code = 'USD';
+        public $precision = 2;
+
+        public function __construct($id = null)
+        {
+        }
     }
 
     class Customer
@@ -224,6 +233,8 @@ namespace {
         public $secure_key = '';
         public $payment = '';
         public $current_state = 0;
+        public $id_currency = 1;
+        public $total_paid_tax_incl = 0;
 
         public function __construct($id)
         {
@@ -251,6 +262,11 @@ namespace {
 
         public static function cleanHistoryCache()
         {
+        }
+
+        public function getOrdersTotalPaid()
+        {
+            return (float) ($GLOBALS['orders'][(int) $this->id]['total_paid_tax_incl'] ?? 0);
         }
 
         public function getCurrentState()
@@ -359,7 +375,8 @@ namespace {
 
     $scenario = $argv[2];
     $now = 1789000000;
-    $first = new PaymentRecord(7, 55, 'old-nonce', 'trc20/usdt', 'TA', 'TPayout', '25.00', '10', '0', PaymentRecord::AWAITING, $now - 60);
+    $changed = in_array($scenario, ['changed_closed', 'changed_open'], true);
+    $first = new PaymentRecord(7, 55, 'old-nonce', 'trc20/usdt', 'TA', 'TPayout', '25.00', '10', '0', PaymentRecord::AWAITING, in_array($scenario, ['changed_open', 'unchanged_open'], true) ? $now + 600 : $now - 60, $changed || $scenario === 'unchanged_open' ? '25.00 USD' : '');
     $GLOBALS['store'] = new InMemoryPaymentStore();
     $GLOBALS['request'] = [];
     $GLOBALS['orders'] = [];
@@ -368,9 +385,9 @@ namespace {
     $GLOBALS['log'] = [];
     if ($scenario !== 'new_cart') {
         $GLOBALS['store']->records['TA'] = $first;
-        $GLOBALS['orders'][55] = ['id' => 55, 'id_cart' => 7, 'module' => 'suawave', 'secure_key' => 'K', 'payment' => 'Suawave - pay before old', 'current_state' => $scenario === 'paid_order' ? 2 : 9];
+        $GLOBALS['orders'][55] = ['id' => 55, 'id_cart' => 7, 'module' => 'suawave', 'secure_key' => 'K', 'payment' => 'Suawave - pay before old', 'current_state' => $scenario === 'paid_order' ? 2 : 9, 'total_paid_tax_incl' => $changed ? 100.0 : 25.0];
     }
-    if ($scenario === 'retry_form' || $scenario === 'paid_between') {
+    if (in_array($scenario, ['retry_form', 'paid_between', 'unchanged_open', 'coin_removed'], true) || $changed) {
         $GLOBALS['request'] = ['id_order' => '55', 'key' => 'K'];
     }
     if ($scenario === 'wrong_key') {
@@ -381,7 +398,7 @@ namespace {
         'minimum_transaction_coin' => '10.000000', 'expires_at' => '2026-09-11T00:00:00Z',
     ]))]);
     $labels = new PaymentLabel('Suawave', new DateTimeZone('UTC'));
-    $GLOBALS['checkout'] = new CheckoutService(new GatewayClient('https://api.example', $transport), $GLOBALS['store'], 'trc20/usdt', 'TPayout', 'https://shop.example/cb', fn (): int => $now, new PrestashopOrderGateway(), $labels);
+    $GLOBALS['checkout'] = new CheckoutService(new GatewayClient('https://api.example', $transport), $GLOBALS['store'], $scenario === 'coin_removed' ? ['bep20/usdt' => '0xd633124153b8a87ce7eb583841da8f696f1a001d'] : ['trc20/usdt' => 'TPayout'], 'https://shop.example/cb', fn (): int => $now, new PrestashopOrderGateway(), $labels);
     if ($scenario === 'paid_between') {
         $GLOBALS['store']->onCommit = function () use ($first, $labels): void {
             $pair = TestKeyPair::generate();
@@ -407,7 +424,7 @@ namespace {
     }
     $records = [];
     foreach ($GLOBALS['store']->records as $address => $record) {
-        $records[$address] = [$record->status, $record->orderId, $record->nonce];
+        $records[$address] = [$record->status, $record->orderId, $record->nonce, $record->amount, $record->quote];
     }
     echo "\n", json_encode([
         'redirect' => $redirect,
@@ -417,5 +434,7 @@ namespace {
         'callback' => $GLOBALS['callback'] ?? null,
         'requests' => count($transport->requested),
         'records' => $records,
+        'errors' => $controller->errors,
+        'log' => $GLOBALS['log'],
     ]);
 }

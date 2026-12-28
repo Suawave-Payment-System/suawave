@@ -7,6 +7,7 @@ namespace Suawave\Tests;
 use Suawave\CallbackProcessor;
 use Suawave\CallbackRequest;
 use Suawave\PaymentRecord;
+use Suawave\Quote;
 use PHPUnit\Framework\TestCase;
 
 final class CallbackProcessorTest extends TestCase
@@ -28,6 +29,7 @@ final class CallbackProcessorTest extends TestCase
         $this->pair = TestKeyPair::generate();
         $this->store = new InMemoryPaymentStore();
         $this->orders = new RecordingOrderGateway();
+        $this->orders->anyQuote = new Quote('100.00', 'USD');
         $this->keys = new StaticKeyProvider($this->pair->publicPem, $this->pair->publicPem);
         $this->store->save(new PaymentRecord(1001, 2001, self::NONCE, 'trc20/usdt', self::ADDRESS, self::PAYOUT, '100.00', '10.000000', '0', PaymentRecord::AWAITING));
         $this->processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders);
@@ -305,6 +307,7 @@ final class CallbackProcessorTest extends TestCase
     public function testAmountsStayDecimalStrings(): void
     {
         $this->store->save(new PaymentRecord(1002, 2002, self::NONCE, 'trc20/usdt', 'TOther', self::PAYOUT, '0.30', '0.1', '0', PaymentRecord::AWAITING));
+        $this->orders->quotes[2002] = new Quote('0.30', 'USD');
         $query = http_build_query([
             'cart' => '1002', 'nonce' => self::NONCE,
             'uuid' => 'uuid-a', 'address_in' => 'TOther', 'address_out' => self::PAYOUT,
@@ -387,6 +390,33 @@ final class CallbackProcessorTest extends TestCase
 
         $this->assertSame('paid', $outcome->reason);
         $this->assertSame(1, $this->keys->refreshes);
+        $this->assertSame([$rotated->publicPem], $this->keys->pinned);
+    }
+
+    public function testFetchedKeyThatDoesNotVerifyIsNotPinned(): void
+    {
+        $rotated = TestKeyPair::generate();
+        $this->keys = new StaticKeyProvider($this->pair->publicPem, $rotated->publicPem);
+        $this->processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders);
+        $uri = self::PATH . '&' . $this->confirmed('uuid-1', '100.000000');
+
+        $outcome = $this->processor->process(new CallbackRequest('GET', $uri, '', '', TestKeyPair::generate()->sign(self::ORIGIN . $uri)));
+
+        $this->assertSame(401, $outcome->httpStatus);
+        $this->assertSame([], $this->keys->pinned);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testNoKeyAtAllAnswers503AndPaysNothing(): void
+    {
+        $this->keys = new StaticKeyProvider('', '');
+        $this->processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders);
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame(503, $outcome->httpStatus);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([], $this->store->events);
     }
 
     public function testBadSignatureRefetchesTheKeyOnceThenStillReturns401(): void
@@ -493,6 +523,189 @@ final class CallbackProcessorTest extends TestCase
 
         $this->assertSame(401, $outcome->httpStatus);
         $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testCallbackForAnOldQuoteDoesNotPayAnOrderWhoseTotalGrew(): void
+    {
+        $this->quoted('25.00 EUR');
+        $this->orders->quotes[2001] = new Quote('100.00', 'EUR');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_in=0xabc'));
+
+        $this->assertSame(200, $outcome->httpStatus);
+        $this->assertSame('order_changed', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([], $this->orders->labels);
+        $this->assertSame([[2001, CallbackProcessor::CHANGED_NOTE . ': received 100.00 TRC20/USDT to ' . self::ADDRESS
+            . ' for the quote 25.00 EUR, the order total is now 100.00 EUR, transaction 0xabc.']], $this->orders->notes);
+        $record = $this->store->findByAddressIn(self::ADDRESS);
+        $this->assertSame('100.000000', $record->received);
+        $this->assertSame(PaymentRecord::AWAITING, $record->status);
+        $this->assertSame(['uuid-1'], array_keys($this->store->events));
+    }
+
+    public function testCallbackForAnOldQuoteDoesNotPayWhenTheCurrencyChangedOrTheTotalIsUnknown(): void
+    {
+        $this->quoted('100.00 EUR');
+        $this->orders->quotes[2001] = new Quote('100.00', 'USD');
+
+        $changed = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+        $this->orders->quotes = [];
+        $this->orders->anyQuote = null;
+        $unknown = $this->processor->process($this->signedGet($this->confirmed('uuid-2', '1.000000')));
+
+        $this->assertSame('order_changed', $changed->reason);
+        $this->assertSame('order_changed', $unknown->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertStringEndsWith('the order total is now 100.00 USD.', $this->orders->notes[0][1]);
+        $this->assertStringEndsWith('the order total is now unknown.', $this->orders->notes[1][1]);
+        $this->assertSame('101.000000', $this->store->findByAddressIn(self::ADDRESS)->received);
+    }
+
+    public function testMatchingOrderTotalPaysEvenWhenWrittenWithOtherTrailingZeros(): void
+    {
+        $this->quoted('25.5 KWD');
+        $this->orders->quotes[2001] = new Quote('25.500', 'KWD');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame([2001], $this->orders->paidOrders);
+    }
+
+    public function testPartialDepositOnAChangedOrderStaysUnderpaid(): void
+    {
+        $this->quoted('25.00 EUR');
+        $this->orders->quotes[2001] = new Quote('100.00', 'EUR');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '40.000000')));
+
+        $this->assertSame('underpaid', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testLegacyAttemptWithoutAQuoteDoesNotPayAnOrderWhoseTotalNoLongerEqualsItsAmount(): void
+    {
+        $this->orders->quotes[2001] = new Quote('999.00', 'EUR');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_in=0xdef'));
+        $replay = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_in=0xdef'));
+
+        $this->assertSame('quote_missing', $outcome->reason);
+        $this->assertSame('duplicate', $replay->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([[2001, CallbackProcessor::UNCHECKED_NOTE . ': received 100.00 TRC20/USDT to ' . self::ADDRESS
+            . ' for an amount of 100.00, the order total is now 999.00 EUR, transaction 0xdef.']], $this->orders->notes);
+        $this->assertSame('100.000000', $this->store->findByAddressIn(self::ADDRESS)->received);
+        $this->assertSame(PaymentRecord::AWAITING, $this->store->findByAddressIn(self::ADDRESS)->status);
+    }
+
+    public function testLegacyAttemptPaysAUsdOrderWhoseTotalStillEqualsItsAmount(): void
+    {
+        $this->orders->quotes[2001] = new Quote('100', 'USD');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame('paid', $outcome->reason);
+    }
+
+    public function testLegacyAttemptOnAnUnreadableOrderOrInAnotherCurrencyIsNotPaid(): void
+    {
+        $this->orders->anyQuote = null;
+        $unknown = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+        $this->orders->anyQuote = new Quote('100.00', 'EUR');
+        $euro = $this->processor->process($this->signedGet($this->confirmed('uuid-2', '1.000000')));
+
+        $this->assertSame('quote_missing', $unknown->reason);
+        $this->assertSame('quote_missing', $euro->reason);
+        $this->assertStringEndsWith('the order total is now unknown.', $this->orders->notes[0][1]);
+        $this->assertStringEndsWith('the order total is now 100.00 EUR.', $this->orders->notes[1][1]);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testQuoteSavedAtComputingPrecisionPaysTheUnchangedOrderAtCurrencyPrecision(): void
+    {
+        $this->quoted('10.123450 USD');
+        $this->orders->quotes[2001] = new Quote('10.12', 'USD');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+        $replay = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame('duplicate', $replay->reason);
+        $this->assertSame([2001], $this->orders->paidOrders);
+        $this->assertSame('10.123450 USD', $this->store->findByAddressIn(self::ADDRESS)->quote);
+    }
+
+    public function testQuoteSavedAtComputingPrecisionStillCatchesAChangedOrder(): void
+    {
+        $this->quoted('10.123450 USD');
+        $this->orders->quotes[2001] = new Quote('10.13', 'USD');
+
+        $outcome = $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame('order_changed', $outcome->reason);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testAttemptKeepsVerifyingAgainstTheOriginItWasCreatedWith(): void
+    {
+        $this->store->save(new PaymentRecord(1001, 2001, self::NONCE, 'trc20/usdt', self::ADDRESS, self::PAYOUT, '100.00', '10.000000', '0', PaymentRecord::AWAITING, null, '', 'https://old-domain.example'));
+
+        $outcome = $this->processor->process($this->signedFor('https://old-domain.example', $this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame([2001], $this->orders->paidOrders);
+    }
+
+    public function testStoredOriginDoesNotHelpACallbackForAnotherAddress(): void
+    {
+        $this->store->save(new PaymentRecord(1002, 2002, self::NONCE, 'trc20/usdt', 'TOther', self::PAYOUT, '1.00', '0.1', '0', PaymentRecord::AWAITING, null, '', 'https://other.example'));
+
+        $outcome = $this->processor->process($this->signedFor('https://other.example', $this->confirmed('uuid-1', '100.000000')));
+
+        $this->assertSame(401, $outcome->httpStatus);
+        $this->assertSame([], $this->orders->paidOrders);
+    }
+
+    public function testLegacyAttemptWithoutAStoredOriginVerifiesAgainstTheOldConfiguredOrigin(): void
+    {
+        $processor = new CallbackProcessor($this->keys, self::ORIGIN, $this->store, $this->orders, null, null, false, 'https://legacy.example');
+
+        $legacy = $processor->process($this->signedFor('https://legacy.example', $this->confirmed('uuid-1', '40.000000')));
+        $current = $processor->process($this->signedFor(self::ORIGIN, $this->confirmed('uuid-2', '60.000000')));
+        $stranger = $processor->process($this->signedFor('https://stranger.example', $this->confirmed('uuid-3', '1.000000')));
+        $withoutLegacy = $this->processor->process($this->signedFor('https://legacy.example', $this->confirmed('uuid-4', '1.000000')));
+
+        $this->assertSame('underpaid', $legacy->reason);
+        $this->assertSame('paid', $current->reason);
+        $this->assertSame(401, $stranger->httpStatus);
+        $this->assertSame(401, $withoutLegacy->httpStatus);
+        $this->assertSame([2001], $this->orders->paidOrders);
+    }
+
+    public function testRotatedKeyIsTriedOnEveryOrigin(): void
+    {
+        $rotated = TestKeyPair::generate();
+        $keys = new StaticKeyProvider($this->pair->publicPem, $rotated->publicPem);
+        $this->store->save(new PaymentRecord(1001, 2001, self::NONCE, 'trc20/usdt', self::ADDRESS, self::PAYOUT, '100.00', '10.000000', '0', PaymentRecord::AWAITING, null, '', 'https://old-domain.example'));
+        $processor = new CallbackProcessor($keys, self::ORIGIN, $this->store, $this->orders);
+        $uri = self::PATH . '&' . $this->confirmed('uuid-1', '100.000000');
+
+        $outcome = $processor->process(new CallbackRequest('GET', $uri, '', '', $rotated->sign('https://old-domain.example' . $uri)));
+
+        $this->assertSame('paid', $outcome->reason);
+    }
+
+    private function signedFor(string $origin, string $query): CallbackRequest
+    {
+        $uri = self::PATH . '&' . $query;
+        return new CallbackRequest('GET', $uri, '', '', $this->pair->sign($origin . $uri));
+    }
+
+    private function quoted(string $quote): void
+    {
+        $this->store->save(new PaymentRecord(1001, 2001, self::NONCE, 'trc20/usdt', self::ADDRESS, self::PAYOUT, '100.00', '10.000000', '0', PaymentRecord::AWAITING, null, $quote));
     }
 
     private function confirmed(string $uuid, string $value): string

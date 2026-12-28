@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
 
 final class Invoices
 {
-    public static function create(string $reference, string $amount): array
+    public static function create(string $reference, string $amount, string $ticker = ''): array
     {
         if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', $reference) !== 1 || !Money::isPositive($amount)) {
             throw new GatewayException('invalid reference or amount');
@@ -18,9 +18,15 @@ final class Invoices
         if (WpInvoiceStore::read($reference) !== null) {
             throw new GatewayException('reference already used');
         }
-        $ticker = Settings::get('ticker', 'trc20/usdt');
+        $coins = array_keys(Config::coins());
+        if ($ticker === '') {
+            $ticker = (string) ($coins[0] ?? '');
+        }
+        if (!in_array($ticker, $coins, true)) {
+            throw new GatewayException('no wallet address is set for this coin');
+        }
         $nonce = bin2hex(random_bytes(16));
-        $created = Settings::client()->createAddress($ticker, Settings::get('payout_address'), Settings::callbackUrl('wp', $reference, $nonce));
+        $created = Config::client()->createAddress($ticker, Config::walletFor($ticker), Config::callbackUrl('wp', $reference, $nonce));
         if (Money::compare($amount, $created['minimum']) < 0) {
             throw new GatewayException('amount is below the minimum deposit of ' . esc_html($created['minimum']));
         }
@@ -33,9 +39,10 @@ final class Invoices
             'minimum' => $created['minimum'],
             'received' => '0',
             'paid' => false,
+            'callback_origin' => Config::trustedOrigin(),
         ];
         WpInvoiceStore::create($reference, $invoice);
-        $invoice['qr_code'] = Settings::client()->qrCode($ticker, $created['address_in'], $amount);
+        $invoice['qr_code'] = Config::client()->qrCode($ticker, $created['address_in'], $amount);
         unset($invoice['nonce']);
         return $invoice;
     }

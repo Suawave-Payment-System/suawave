@@ -33,6 +33,7 @@ final class SqlPaymentStoreTest extends TestCase
             'minimum' => '10.000000', 'received' => '40.000000', 'status' => 'detected',
         ];
         $this->orders = new RecordingOrderGateway();
+        $this->orders->anyQuote = new \Suawave\Quote('100.00', 'USD');
         $this->processor = new CallbackProcessor(
             new StaticKeyProvider($this->pair->publicPem, $this->pair->publicPem),
             self::ORIGIN,
@@ -143,6 +144,34 @@ final class SqlPaymentStoreTest extends TestCase
         foreach ($this->db->statements as $statement) {
             $this->assertStringNotContainsString('FOR UPDATE', $statement);
         }
+    }
+
+    public function testTheCallbackOriginIsWrittenAndReadBack(): void
+    {
+        $store = new SqlPaymentStore($this->db, 'ps_');
+
+        $this->assertSame('', $store->findByAddressIn(self::ADDRESS)->callbackOrigin);
+        $this->db->row['callback_origin'] = 'https://old.example';
+        $record = $store->findByAddressIn(self::ADDRESS);
+        $store->save($record);
+
+        $this->assertSame('https://old.example', $record->callbackOrigin);
+        $this->assertStringContainsString("`callback_origin` = 'https://old.example'", end($this->db->statements));
+    }
+
+    public function testCallbackSignedForTheStoredOriginReadsTheAttemptBeforeTheLock(): void
+    {
+        $this->db->row['callback_origin'] = 'https://old.example';
+        $fields = [
+            'cart' => '1001', 'nonce' => self::NONCE, 'uuid' => 'u-old', 'address_in' => self::ADDRESS,
+            'address_out' => self::PAYOUT, 'coin' => 'trc20_usdt', 'pending' => '0', 'value_coin' => '60.000000',
+        ];
+        $uri = self::PATH . '&' . http_build_query($fields);
+
+        $outcome = $this->processor->process(new CallbackRequest('GET', $uri, '', '', $this->pair->sign('https://old.example' . $uri)));
+
+        $this->assertSame('paid', $outcome->reason);
+        $this->assertSame(['SELECT', 'START TRANSACTION', 'SELECT', 'SELECT FOR UPDATE', 'INSERT IGNORE ps_suawave_event', 'INSERT ps_suawave_payment', 'COMMIT'], $this->db->kinds());
     }
 
     public function testValuesAreEscapedBeforeTheyReachTheStatement(): void

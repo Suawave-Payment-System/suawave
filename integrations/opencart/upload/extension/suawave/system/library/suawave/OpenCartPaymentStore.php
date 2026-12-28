@@ -75,6 +75,8 @@ final class OpenCartPaymentStore implements PaymentStore
             . '`status` = "' . $this->db->escape($record->status) . '", '
             . '`expires_at` = ' . self::nullableInt($record->expiresAt) . ', '
             . '`expiry_noted_at` = ' . self::nullableInt($record->expiryNotedAt) . ', '
+            . '`quote` = "' . $this->db->escape($record->quote) . '", '
+            . '`callback_origin` = "' . $this->db->escape($record->callbackOrigin) . '", '
             . '`date_added` = NOW() '
             . 'ON DUPLICATE KEY UPDATE '
             . '`received` = VALUES(`received`), `status` = VALUES(`status`), `expiry_noted_at` = VALUES(`expiry_noted_at`)'
@@ -142,7 +144,9 @@ final class OpenCartPaymentStore implements PaymentStore
             (string) $row['received'],
             (string) $row['status'],
             self::nullableColumn($row, 'expires_at'),
-            self::nullableColumn($row, 'expiry_noted_at')
+            self::nullableColumn($row, 'expiry_noted_at'),
+            (string) ($row['quote'] ?? ''),
+            (string) ($row['callback_origin'] ?? '')
         );
     }
 }

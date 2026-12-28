@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Controller\Payment;
 
+use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\PaymentAttempts;
 use Suawave\Payment\Model\AttemptOpener;
 use Suawave\Payment\Model\ExpiryNoter;
@@ -37,7 +38,10 @@ class Renew implements HttpPostActionInterface
         try {
             $outcome = $this->attempts->renew(
                 (string) $order->getIncrementId(),
-                fn (): array => $this->opener->open($order),
+                fn (): array => $this->opener->open(
+                    $order,
+                    (string) $order->getPayment()->getAdditionalInformation(ExpectedPayment::TICKER)
+                ),
                 time(),
                 $this->noter->noteFor($order)
             );

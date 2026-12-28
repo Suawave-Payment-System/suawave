@@ -1,15 +1,15 @@
 <?php
 
-$_['heading_title'] = 'Suawave payment';
-$_['text_title'] = 'Pay with Suawave';
+$_['heading_title'] = 'Suawave';
+$_['text_title'] = 'Pay with crypto';
 $_['text_instruction'] = 'Send exactly the amount below to the address below. The order is completed when the payment is confirmed on the blockchain.';
 $_['text_amount'] = 'Amount';
 $_['text_address'] = 'Deposit address';
-$_['text_asset'] = 'Asset and chain';
+$_['text_asset'] = 'Coin';
 $_['text_waiting'] = 'Waiting for your payment.';
 $_['text_detected'] = 'Payment detected, waiting for confirmation.';
 $_['text_paid'] = 'Payment confirmed.';
-$_['text_pay'] = 'Pay with Suawave';
+$_['text_pay'] = 'Show the payment address';
 $_['text_deadline'] = 'Pay before';
 $_['text_pay_before'] = 'Pay before %s.';
 $_['text_test_order'] = 'Suawave test-mode order: paid on the Suawave test environment, no real funds.';
@@ -17,7 +17,8 @@ $_['text_closed'] ='The payment window for order %s closed on %s. Do not send fu
 
 $_['error_order'] = 'Your order could not be found.';
 $_['error_method'] = 'Suawave payment is not the selected payment method.';
-$_['error_currency'] = 'This order currency cannot be paid with crypto.';
+$_['error_coin'] = 'The selected coin is not available. Please choose the payment method again.';
+$_['error_coin_removed'] = 'This order is paid in %s, and the shop no longer accepts that coin. Please contact the shop or place the order again with another payment method.';
 $_['error_gateway'] = 'The payment address could not be created. Please try again later.';
 
 $_['text_remaining'] = 'Still to pay: send the amount below.';

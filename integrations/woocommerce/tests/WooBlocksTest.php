@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/Support/BlocksStubs.php';
 
 use PHPUnit\Framework\TestCase;
+use Suawave\Config;
 use Suawave\WooBlocks;
 use Suawave\WooGateway;
 
@@ -37,6 +38,31 @@ final class WooBlocksTest extends TestCase
         self::assertSame('Pay in USDT', $data['title']);
         self::assertSame('Deposit address follows.', $data['description']);
         self::assertSame(WooGateway::SUPPORTS, $data['supports']);
+        self::assertSame([], $data['coins']);
+        self::assertSame('suawave_coin', $data['field']);
+        self::assertStringEndsWith('assets/suawave-logo.png', $data['logo']);
+    }
+
+    public function testPaymentMethodDataListsTheCoinsOfEveryWalletAndUsesDefaults(): void
+    {
+        $data = $this->method([
+            'enabled' => 'yes',
+            'wallet_tron' => 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+            'wallet_bsc' => '0x55d398326f99059fF775485246999027B3197955',
+        ])->get_payment_method_data();
+        self::assertSame([
+            ['value' => 'trc20/usdt', 'label' => 'USDT on TRON (TRC20)'],
+            ['value' => 'bep20/usdt', 'label' => 'USDT on BNB Smart Chain (BEP20)'],
+            ['value' => 'bep20/usdc', 'label' => 'USDC on BNB Smart Chain (BEP20)'],
+        ], $data['coins']);
+        self::assertSame(Config::DEFAULT_TITLE, $data['title']);
+        self::assertSame(Config::DEFAULT_DESCRIPTION, $data['description']);
+    }
+
+    public function testLegacySettingsStillOfferTheirCoinBeforeTheUpgradeRuns(): void
+    {
+        $data = $this->method(['enabled' => 'yes', 'ticker' => 'bep20/usdc', 'payout_address' => '0x55d398326f99059fF775485246999027B3197955'])->get_payment_method_data();
+        self::assertSame(['bep20/usdt', 'bep20/usdc'], array_column($data['coins'], 'value'));
     }
 
     public function testScriptHandleIsRegistered(): void

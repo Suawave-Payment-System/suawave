@@ -1,4 +1,8 @@
 <div id="suawave-payment">
+  <div class="d-flex align-items-center mb-3" id="suawave-brand">
+    <img src="{{ logo }}" alt="Suawave" width="32" height="32" class="me-2"/>
+    <strong>{{ title }}</strong>{% if coin %}<span class="ms-2 text-muted" id="suawave-coin">{{ coin }}</span>{% endif %}
+  </div>
   <div class="text-end">
     <button type="button" id="suawave-pay" class="btn btn-primary">{{ text_pay }}</button>
   </div>

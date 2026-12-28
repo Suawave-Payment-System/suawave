@@ -9,4 +9,13 @@
             <column name="event_uuid"/>
         </constraint>
     </table>
+    <table name="suawave_callback_key" resource="default" engine="innodb" comment="Gateway callback public keys per mode">
+        <column xsi:type="varchar" name="mode" nullable="false" length="8" comment="live or test"/>
+        <column xsi:type="text" name="pinned_key" nullable="true" comment="Public key callbacks are verified with"/>
+        <column xsi:type="text" name="candidate_key" nullable="true" comment="Fetched key waiting for a verified callback"/>
+        <column xsi:type="int" name="refresh_claimed_at" unsigned="true" nullable="false" default="0" comment="Unix time of the last key fetch claim"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="mode"/>
+        </constraint>
+    </table>
 </schema>

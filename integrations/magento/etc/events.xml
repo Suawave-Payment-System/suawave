@@ -3,4 +3,10 @@
     <event name="sales_order_place_before">
         <observer name="suawave_create_payment_address" instance="Suawave\Payment\Observer\CreatePaymentAddress"/>
     </event>
+    <event name="payment_method_assign_data_suawave">
+        <observer name="suawave_assign_coin" instance="Suawave\Payment\Observer\AssignCoin"/>
+    </event>
+    <event name="payment_method_is_active">
+        <observer name="suawave_check_availability" instance="Suawave\Payment\Observer\CheckAvailability"/>
+    </event>
 </config>

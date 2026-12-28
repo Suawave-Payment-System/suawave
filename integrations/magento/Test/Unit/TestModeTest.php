@@ -5,54 +5,15 @@ declare(strict_types=1);
 namespace Suawave\Payment\Test\Unit;
 
 use Suawave\Payment\Core\ExpectedPayment;
-use Suawave\Payment\Core\InvalidKeyException;
+use Suawave\Payment\Core\Networks;
 use Suawave\Payment\Model\AttemptOpener;
-use Suawave\Payment\Model\CachedPublicKeyProvider;
 use Suawave\Payment\Model\Config;
 use Suawave\Payment\Model\TestModeNotice;
 use Suawave\Payment\Observer\CreatePaymentAddress;
-use Magento\Framework\App\CacheInterface;
-use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Notification\MessageInterface;
 use Magento\Sales\Model\Order;
 use PHPUnit\Framework\TestCase;
-
-final class MemoryScopeConfig implements ScopeConfigInterface
-{
-    public array $reads = [];
-
-    public function __construct(public array $values)
-    {
-    }
-
-    public function getValue($path, $scopeType = 'default', $scopeCode = null)
-    {
-        $this->reads[] = $path;
-        return $this->values[$path] ?? null;
-    }
-}
-
-final class MemoryCache implements CacheInterface
-{
-    public array $saved = [];
-
-    public function __construct(public array $entries = [])
-    {
-    }
-
-    public function load($identifier)
-    {
-        return $this->entries[$identifier] ?? false;
-    }
-
-    public function save($data, $identifier, $tags = [], $lifeTime = null)
-    {
-        $this->saved[$identifier] = $data;
-        $this->entries[$identifier] = $data;
-        return true;
-    }
-}
 
 final class TestModePayment
 {
@@ -77,80 +38,24 @@ final class TestModePayment
 
 final class TestModeTest extends TestCase
 {
-    private const LIVE_KEY = "-----BEGIN PUBLIC KEY-----\nLIVE\n-----END PUBLIC KEY-----";
-
-    public function testTestModeIsOffByDefaultAndTheConfiguredBaseUrlIsUsed(): void
+    public function testTestModeIsOffByDefaultAndTheLiveHostIsFixed(): void
     {
         $config = $this->config(['api_base_url' => 'https://gw.example']);
         self::assertFalse($config->testMode());
-        self::assertSame('https://gw.example', $config->baseUrl());
+        self::assertSame('https://api.suawave.com', $config->baseUrl());
         $defaults = simplexml_load_file(dirname(__DIR__, 2) . '/etc/config.xml');
         self::assertSame('0', (string) $defaults->default->payment->suawave->test_mode);
-        self::assertSame('https://api.suawave.com', (string) $defaults->default->payment->suawave->api_base_url);
+        self::assertSame('', (string) $defaults->default->payment->suawave->api_base_url);
     }
 
-    public function testTestModeAlwaysUsesTheTestHostWhateverTheConfiguredBaseUrl(): void
+    public function testTestModeAlwaysUsesTheTestHost(): void
     {
         $config = $this->config(['test_mode' => '1', 'api_base_url' => 'https://gw.example']);
         self::assertTrue($config->testMode());
         self::assertSame('https://testapi.suawave.com', Config::TEST_BASE_URL);
         self::assertSame(Config::TEST_BASE_URL, $config->baseUrl());
-    }
-
-    public function testTestModeKeyIsUsedWithoutTouchingTheLiveCacheOrNetwork(): void
-    {
-        $pair = KeyPair::generate(2048);
-        $cache = new MemoryCache(['suawave_gateway_callback_public_key' => self::LIVE_KEY]);
-        $provider = new CachedPublicKeyProvider($this->config([
-            'test_mode' => '1',
-            'test_callback_public_key' => "\n" . $pair->publicPem . "\n",
-        ]), $cache);
-        self::assertSame(trim($pair->publicPem), $provider->current());
-        self::assertSame(trim($pair->publicPem), $provider->refresh());
-        self::assertSame([], $cache->saved);
-    }
-
-    public function testEscapedJsonTestKeyIsNormalizedWhenRead(): void
-    {
-        $pair = KeyPair::generate(2048);
-        $provider = new CachedPublicKeyProvider($this->config([
-            'test_mode' => '1',
-            'test_callback_public_key' => '"' . str_replace("\n", '\\n', $pair->publicPem) . '"',
-        ]), new MemoryCache());
-        self::assertSame(trim($pair->publicPem), $provider->current());
-    }
-
-    public function testMagento247PostedGroupsPreserveEscapedKeyThroughConfig(): void
-    {
-        $pair = KeyPair::generate(2048);
-        foreach ([$pair->publicPem, str_replace("\n", '\\n', $pair->publicPem), '"' . str_replace("\n", '\\n', $pair->publicPem) . '"'] as $pasted) {
-            $groups = ['suawave' => ['fields' => ['test_callback_public_key' => ['value' => $pasted]]]];
-            parse_str(http_build_query(['groups' => $groups]), $post);
-            $saved = $post['groups']['suawave']['fields']['test_callback_public_key']['value'];
-            self::assertSame($pasted, $saved);
-            $provider = new CachedPublicKeyProvider($this->config([
-                'test_mode' => '1', 'test_callback_public_key' => $saved,
-            ]), new MemoryCache());
-            self::assertSame(trim($pair->publicPem), $provider->current());
-            self::assertSame(trim($pair->publicPem), $provider->refresh());
-        }
-    }
-
-    public function testMissingTestKeyAnswersAsAnUnavailableKey(): void
-    {
-        $provider = new CachedPublicKeyProvider($this->config(['test_mode' => '1']), new MemoryCache());
-        $this->expectException(InvalidKeyException::class);
-        $provider->current();
-    }
-
-    public function testLiveModeIgnoresTheTestKeyAndReadsTheLiveCache(): void
-    {
-        $pair = KeyPair::generate(2048);
-        $provider = new CachedPublicKeyProvider($this->config([
-            'test_mode' => '0',
-            'test_callback_public_key' => $pair->publicPem,
-        ]), new MemoryCache(['suawave_gateway_callback_public_key' => self::LIVE_KEY]));
-        self::assertSame(self::LIVE_KEY, $provider->current());
+        self::assertSame('test', $config->keyMode());
+        self::assertSame('live', $this->config([])->keyMode());
     }
 
     public function testOrderPlacedInTestModeGetsTheTestModeCommentAndFlag(): void
@@ -185,25 +90,38 @@ final class TestModeTest extends TestCase
     {
         $xml = simplexml_load_file(dirname(__DIR__, 2) . '/etc/adminhtml/di.xml');
         $items = $xml->xpath('//type[@name="Magento\Framework\Notification\MessageList"]//item');
-        self::assertSame([TestModeNotice::class], array_map('strval', $items));
+        self::assertSame([TestModeNotice::class, \Suawave\Payment\Model\SetupNotice::class], array_map('strval', $items));
     }
 
-    public function testSettingsPageHasBothTestModeFields(): void
+    public function testSettingsPageAsksOnlyForWalletsAndTheBasics(): void
     {
         $xml = simplexml_load_file(dirname(__DIR__, 2) . '/etc/adminhtml/system.xml');
+        $fields = array_map(
+            static fn ($field): string => (string) $field['id'],
+            $xml->xpath('//group[@id="suawave"]/field')
+        );
+        self::assertSame([
+            'active', 'wallet_tron', 'wallet_bsc', 'wallet_eth', 'title', 'test_mode',
+            'allowspecific', 'specificcountry', 'sort_order',
+        ], $fields);
         $mode = $xml->xpath('//group[@id="suawave"]/field[@id="test_mode"]')[0];
-        $key = $xml->xpath('//group[@id="suawave"]/field[@id="test_callback_public_key"]')[0];
-        self::assertSame('select', (string) $mode['type']);
         self::assertSame('Magento\Config\Model\Config\Source\Yesno', (string) $mode->source_model);
-        self::assertSame('textarea', (string) $key['type']);
-        self::assertStringContainsString('https://testapi.suawave.com/pubkey/', (string) $key->comment);
+        self::assertStringNotContainsString("\n", trim((string) $mode->comment));
+        foreach (['wallet_tron' => 'TRON wallet (USDT TRC20)', 'wallet_bsc' => 'BNB Smart Chain wallet (USDT/USDC BEP20)', 'wallet_eth' => 'Ethereum wallet (USDT/USDC ERC20)'] as $id => $label) {
+            $field = $xml->xpath('//group[@id="suawave"]/field[@id="' . $id . '"]')[0];
+            self::assertSame($label, (string) $field->label);
+            self::assertSame(\Suawave\Payment\Model\Config\Backend\Wallet::class, (string) $field->backend_model);
+            self::assertSame($label, Networks::walletLabel((string) Networks::forField($id)));
+        }
+        $defaults = simplexml_load_file(dirname(__DIR__, 2) . '/etc/config.xml');
+        self::assertSame('Pay with crypto', (string) $defaults->default->payment->suawave->title);
     }
 
     private function placeOrder(array $values): Order
     {
         $config = $this->config($values);
         $opener = new class ($config) extends AttemptOpener {
-            public function open(Order $order): array
+            public function open(Order $order, string $preferredTicker = ''): array
             {
                 return [
                     'nonce' => 'n1',
@@ -232,10 +150,6 @@ final class TestModeTest extends TestCase
 
     private function config(array $values): Config
     {
-        $prefixed = [];
-        foreach ($values as $field => $value) {
-            $prefixed['payment/suawave/' . $field] = $value;
-        }
-        return new Config(new MemoryScopeConfig($prefixed));
+        return ShopConfig::config($values);
     }
 }

@@ -8,5 +8,7 @@ interface PublicKeyProvider
 {
     public function current(): string;
 
-    public function refresh(): string;
+    public function candidate(): string;
+
+    public function pin(string $pem): void;
 }

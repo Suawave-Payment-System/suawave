@@ -6,7 +6,7 @@
         <button type="submit" form="form-payment" data-bs-toggle="tooltip" title="{{ button_save }}" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i></button>
         <a href="{{ back }}" data-bs-toggle="tooltip" title="{{ button_back }}" class="btn btn-light"><i class="fa-solid fa-reply"></i></a>
       </div>
-      <h1>{{ heading_title }}</h1>
+      <h1><img src="{{ logo }}" alt="" width="32" height="32" class="me-2" style="vertical-align: middle;"/>{{ heading_title }}</h1>
       <ol class="breadcrumb">
         {% for breadcrumb in breadcrumbs %}
           <li class="breadcrumb-item"><a href="{{ breadcrumb.href }}">{{ breadcrumb.text }}</a></li>
@@ -15,45 +15,27 @@
     </div>
   </div>
   <div class="container-fluid">
+    {% if key_notice %}
+      <div class="alert alert-danger" id="suawave-key-notice"><i class="fa-solid fa-circle-exclamation"></i> {{ key_notice }}</div>
+    {% endif %}
     {% if test_mode_notice %}
       <div class="alert alert-warning" id="suawave-test-mode-notice"><i class="fa-solid fa-flask"></i> {{ test_mode_notice }}</div>
     {% endif %}
     <div class="card">
       <div class="card-header"><i class="fa-solid fa-pencil"></i> {{ text_edit }}</div>
       <div class="card-body">
+        <p class="text-muted">{{ text_intro }}</p>
         <form id="form-payment" action="{{ save }}" method="post" data-oc-toggle="ajax">
-          <div class="row mb-3">
-            <label class="col-sm-2 col-form-label">{{ entry_callback_url }}</label>
-            <div class="col-sm-10"><input type="text" value="{{ callback_url }}" class="form-control" readonly/></div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-base-url" class="col-sm-2 col-form-label">{{ entry_base_url }}</label>
-            <div class="col-sm-10">
-              <input type="text" name="payment_suawave_base_url" value="{{ payment_suawave_base_url }}" id="input-base-url" class="form-control"/>
-              <div class="form-text">{{ help_base_url }}</div>
+          {% for wallet in wallets %}
+            <div class="row mb-3">
+              <label for="input-{{ wallet.id }}" class="col-sm-2 col-form-label">{{ wallet.label }}</label>
+              <div class="col-sm-10">
+                <input type="text" name="{{ wallet.name }}" value="{{ wallet.value }}" placeholder="{{ wallet.placeholder }}" id="input-{{ wallet.id }}" class="form-control" autocomplete="off" spellcheck="false"/>
+                <div id="error-{{ wallet.id }}" class="invalid-feedback"></div>
+                <div class="form-text">{{ help_wallet }}</div>
+              </div>
             </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-ticker" class="col-sm-2 col-form-label">{{ entry_ticker }}</label>
-            <div class="col-sm-10">
-              <input type="text" name="payment_suawave_ticker" value="{{ payment_suawave_ticker }}" id="input-ticker" class="form-control"/>
-              <div class="form-text">{{ help_ticker }}</div>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-payout" class="col-sm-2 col-form-label">{{ entry_payout_address }}</label>
-            <div class="col-sm-10">
-              <input type="text" name="payment_suawave_payout_address" value="{{ payment_suawave_payout_address }}" id="input-payout" class="form-control"/>
-              <div class="form-text">{{ help_payout_address }}</div>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-public-key" class="col-sm-2 col-form-label">{{ entry_public_key }}</label>
-            <div class="col-sm-10">
-              <textarea name="payment_suawave_public_key" rows="6" id="input-public-key" class="form-control">{{ payment_suawave_public_key }}</textarea>
-              <div class="form-text">{{ help_public_key }}</div>
-            </div>
-          </div>
+          {% endfor %}
           <div class="row mb-3">
             <label class="col-sm-2 col-form-label">{{ entry_test_mode }}</label>
             <div class="col-sm-10">
@@ -65,49 +47,11 @@
             </div>
           </div>
           <div class="row mb-3">
-            <label for="input-test-public-key" class="col-sm-2 col-form-label">{{ entry_test_public_key }}</label>
+            <label for="input-title" class="col-sm-2 col-form-label">{{ entry_title }}</label>
             <div class="col-sm-10">
-              <textarea name="payment_suawave_test_public_key" rows="6" id="input-test-public-key" class="form-control">{{ payment_suawave_test_public_key }}</textarea>
-              <div class="form-text">{{ help_test_public_key }}</div>
+              <input type="text" name="payment_suawave_title" value="{{ payment_suawave_title }}" id="input-title" class="form-control"/>
+              <div class="form-text">{{ help_title }}</div>
             </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-origin"class="col-sm-2 col-form-label">{{ entry_external_origin }}</label>
-            <div class="col-sm-10">
-              <input type="text" name="payment_suawave_external_origin" value="{{ payment_suawave_external_origin }}" id="input-origin" class="form-control"/>
-              <div class="form-text">{{ help_external_origin }}</div>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-currency" class="col-sm-2 col-form-label">{{ entry_order_currency }}</label>
-            <div class="col-sm-10">
-              <input type="text" name="payment_suawave_order_currency" value="{{ payment_suawave_order_currency }}" id="input-currency" class="form-control"/>
-              <div class="form-text">{{ help_order_currency }}</div>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-pending-status" class="col-sm-2 col-form-label">{{ entry_pending_status }}</label>
-            <div class="col-sm-10">
-              <select name="payment_suawave_pending_status_id" id="input-pending-status" class="form-select">
-                {% for order_status in order_statuses %}
-                  <option value="{{ order_status.order_status_id }}"{% if order_status.order_status_id == payment_suawave_pending_status_id %} selected{% endif %}>{{ order_status.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-paid-status" class="col-sm-2 col-form-label">{{ entry_paid_status }}</label>
-            <div class="col-sm-10">
-              <select name="payment_suawave_paid_status_id" id="input-paid-status" class="form-select">
-                {% for order_status in order_statuses %}
-                  <option value="{{ order_status.order_status_id }}"{% if order_status.order_status_id == payment_suawave_paid_status_id %} selected{% endif %}>{{ order_status.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="row mb-3">
-            <label for="input-sort-order" class="col-sm-2 col-form-label">{{ entry_sort_order }}</label>
-            <div class="col-sm-10"><input type="text" name="payment_suawave_sort_order" value="{{ payment_suawave_sort_order }}" id="input-sort-order" class="form-control"/></div>
           </div>
           <div class="row mb-3">
             <label class="col-sm-2 col-form-label">{{ entry_status }}</label>

@@ -8,17 +8,14 @@ if (!defined('_PS_VERSION_')) {
 
 require_once __DIR__ . '/src/autoload.php';
 
-use Suawave\CurlTransport;
-use Suawave\GatewayClient;
+use Suawave\AdminOrderView;
 use Suawave\GatewayException;
 use Suawave\InstructionsView;
-use Suawave\InvalidPublicKey;
+use Suawave\Networks;
 use Suawave\PaymentRecord;
 use Suawave\PaymentWindow;
-use Suawave\PrestashopPublicKeyProvider;
 use Suawave\PrestashopRuntime;
 use Suawave\Schema;
-use Suawave\SignatureVerifier;
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
 class Suawave extends PaymentModule
@@ -27,14 +24,14 @@ class Suawave extends PaymentModule
     {
         $this->name = 'suawave';
         $this->tab = 'payments_gateways';
-        $this->version = '1.0.1';
+        $this->version = '1.1.0';
         $this->author = 'Suawave';
         $this->need_instance = 0;
         $this->bootstrap = true;
         $this->ps_versions_compliancy = ['min' => '1.7.7.0', 'max' => _PS_VERSION_];
         parent::__construct();
         $this->displayName = $this->trans('Suawave', [], 'Modules.Suawave.Admin');
-        $this->description = $this->trans('Accept stablecoin payments such as USDT in PrestaShop. An order is paid only after a signed callback verifies.', [], 'Modules.Suawave.Admin');
+        $this->description = $this->trans('Accept USDT and USDC payments straight to your own wallet. Enter your wallet address, nothing else to set up.', [], 'Modules.Suawave.Admin');
     }
 
     public function install(): bool
@@ -44,28 +41,37 @@ class Suawave extends PaymentModule
             && $this->registerHook('paymentReturn')
             && $this->registerHook('displayOrderDetail')
             && $this->registerHook('actionCronJob')
+            && $this->registerHook('displayAdminOrderSide')
             && $this->createTables()
             && $this->createAwaitingState();
     }
 
     public function enable($force_all = false)
     {
-        return parent::enable($force_all) && $this->upgradeTables();
+        return parent::enable($force_all) && $this->upgradeTables() && $this->upgradeHooks();
+    }
+
+    public function upgradeHooks(): bool
+    {
+        PrestashopRuntime::migrateLegacy();
+        return $this->isRegisteredInHook('displayAdminOrderSide') || $this->registerHook('displayAdminOrderSide');
     }
 
     public function uninstall(): bool
     {
-        foreach ([
-            PrestashopRuntime::API_URL,
-            PrestashopRuntime::TICKER,
-            PrestashopRuntime::PAYOUT,
-            PrestashopRuntime::ORIGIN,
-            PrestashopRuntime::CURRENCY,
-            PrestashopPublicKeyProvider::SETTING,
+        foreach (array_merge([
+            PrestashopRuntime::TITLE,
+            PrestashopRuntime::WALLET_TRON,
+            PrestashopRuntime::WALLET_BSC,
+            PrestashopRuntime::WALLET_ETH,
             PrestashopRuntime::TEST_MODE,
-            PrestashopPublicKeyProvider::TEST_SETTING,
+            PrestashopRuntime::LIVE_KEY,
+            PrestashopRuntime::TEST_KEY,
+            PrestashopRuntime::LIVE_KEY_CANDIDATE,
+            PrestashopRuntime::TEST_KEY_CANDIDATE,
             PrestashopRuntime::SCHEMA,
-        ] as $name) {
+            PrestashopRuntime::LEGACY_ORIGIN,
+        ], PrestashopRuntime::LEGACY) as $name) {
             Configuration::deleteByName($name);
         }
         return parent::uninstall();
@@ -77,15 +83,22 @@ class Suawave extends PaymentModule
             return [];
         }
         $this->sweepExpired();
-        $currency = new Currency((int) $params['cart']->id_currency);
-        if ($currency->iso_code !== PrestashopRuntime::setting(PrestashopRuntime::CURRENCY)) {
+        if (PrestashopRuntime::keys()->current() === '') {
             return [];
         }
-        $option = new PaymentOption();
-        $option->setModuleName($this->name)
-            ->setCallToActionText($this->trans('Pay with Suawave', [], 'Modules.Suawave.Shop'))
-            ->setAction($this->context->link->getModuleLink($this->name, 'validation', [], true));
-        return [$option];
+        $coins = PrestashopRuntime::coins();
+        $title = PrestashopRuntime::title();
+        $logo = Media::getMediaPath(_PS_MODULE_DIR_ . $this->name . '/views/img/checkout.png');
+        $options = [];
+        foreach ($coins as $ticker => $label) {
+            $option = new PaymentOption();
+            $option->setModuleName($this->name)
+                ->setCallToActionText(count($coins) === 1 ? $title : $title . ': ' . $label)
+                ->setLogo($logo)
+                ->setAction($this->context->link->getModuleLink($this->name, 'validation', ['coin' => $ticker], true));
+            $options[] = $option;
+        }
+        return $options;
     }
 
     public function hookPaymentReturn(array $params): string
@@ -102,6 +115,20 @@ class Suawave extends PaymentModule
             return '';
         }
         return $this->renderInstructions($params['order']);
+    }
+
+    public function hookDisplayAdminOrderSide(array $params): string
+    {
+        $order = new Order((int) ($params['id_order'] ?? 0));
+        if (!Validate::isLoadedObject($order) || $order->module !== $this->name) {
+            return '';
+        }
+        $record = PrestashopRuntime::store()->findByOrderId((int) $order->id);
+        if ($record === null) {
+            return '';
+        }
+        $this->context->smarty->assign(AdminOrderView::variables($record, $this->deadlineLabel($record->expiresAt), time()));
+        return $this->display(__FILE__, 'views/templates/hook/admin_order.tpl');
     }
 
     public function hookActionCronJob(): void
@@ -158,16 +185,39 @@ class Suawave extends PaymentModule
     public function getContent(): string
     {
         $messages = '';
-        if (!$this->upgradeTables()) {
+        if (!$this->upgradeTables() || !$this->upgradeHooks()) {
             $messages .= $this->displayError($this->trans('The Suawave tables could not be upgraded, see the shop log.', [], 'Modules.Suawave.Admin'));
         }
         if (Tools::isSubmit('submitSuawave')) {
-            $messages = $this->saveSettings();
+            $messages .= $this->saveSettings();
+        }
+        if (!PrestashopRuntime::isConfigured()) {
+            $messages .= $this->displayWarning($this->trans('Enter at least one wallet address. The payment method stays hidden at checkout until then.', [], 'Modules.Suawave.Admin'));
+        } else {
+            $messages .= $this->keyWarning();
         }
         if (PrestashopRuntime::isTestMode()) {
-            $messages .= $this->displayWarning($this->trans('Test mode is on. The module talks to the Suawave test environment https://testapi.suawave.com (mock chains, no real money) and accepts only test callbacks signed with the test callback public key. New orders get a test-mode note. Turn test mode off before taking real payments.', [], 'Modules.Suawave.Admin'));
+            $messages .= $this->displayWarning($this->trans('Test mode is on: payments run on the Suawave test environment, no real money moves. Turn it off before taking real payments.', [], 'Modules.Suawave.Admin'));
         }
         return $messages . $this->renderForm();
+    }
+
+    private function keyWarning(): string
+    {
+        $keys = PrestashopRuntime::keys();
+        if ($keys->stored() !== '') {
+            return '';
+        }
+        $address = PrestashopRuntime::apiBaseUrl() . '/pubkey/';
+        $retry = $keys->retryIn();
+        if ($retry > 0) {
+            return $this->displayWarning(sprintf(
+                $this->trans('The Suawave signing key could not be fetched from %s yet. The payment method stays hidden at checkout until it is fetched. The shop tries again by itself in %d minutes; check that the shop can reach that address.', [], 'Modules.Suawave.Admin'),
+                $address,
+                (int) ceil($retry / 60)
+            ));
+        }
+        return $this->displayWarning(sprintf($this->trans('The Suawave signing key could not be fetched from %s. The payment method stays hidden at checkout until it is fetched. Check that the shop can reach that address, then save again.', [], 'Modules.Suawave.Admin'), $address));
     }
 
     private function qrFor(PaymentRecord $record, string $amount): string
@@ -181,110 +231,58 @@ class Suawave extends PaymentModule
 
     private function saveSettings(): string
     {
-        $values = [
-            PrestashopRuntime::API_URL => rtrim(trim((string) Tools::getValue(PrestashopRuntime::API_URL)), '/'),
-            PrestashopRuntime::TICKER => strtolower(trim((string) Tools::getValue(PrestashopRuntime::TICKER))),
-            PrestashopRuntime::PAYOUT => trim((string) Tools::getValue(PrestashopRuntime::PAYOUT)),
-            PrestashopRuntime::ORIGIN => rtrim(trim((string) Tools::getValue(PrestashopRuntime::ORIGIN)), '/'),
-            PrestashopRuntime::CURRENCY => strtoupper(trim((string) Tools::getValue(PrestashopRuntime::CURRENCY))),
-        ];
-        $testMode = (string) Tools::getValue(PrestashopRuntime::TEST_MODE) === '1';
-        $pastedKey = \Suawave\PublicKey::posted($_POST, PrestashopPublicKeyProvider::SETTING);
-        $pastedTestKey = \Suawave\PublicKey::posted($_POST, PrestashopPublicKeyProvider::TEST_SETTING);
-        $problem = $this->settingsProblem($values);
-        if ($problem !== null) {
-            return $this->displayError($problem);
+        $wallets = [];
+        foreach (array_keys(Networks::ALL) as $network) {
+            $value = trim((string) Tools::getValue(PrestashopRuntime::walletSetting($network)));
+            if ($value !== '' && !Networks::isValidAddress($network, $value)) {
+                return $this->displayError(sprintf(
+                    $this->trans('%s: this is not a valid address. %s', [], 'Modules.Suawave.Admin'),
+                    Networks::walletLabel($network),
+                    $network === 'tron' ? $this->trans('A TRON address starts with T and has 34 characters.', [], 'Modules.Suawave.Admin') : $this->trans('The address starts with 0x followed by 40 hexadecimal characters. Paste it all in lower case, or exactly as your wallet shows it: mixed upper and lower case must match the address checksum (EIP-55).', [], 'Modules.Suawave.Admin')
+                ));
+            }
+            $wallets[$network] = $value;
         }
-        try {
-            $key = $this->acceptedKey($pastedKey, $testMode ? null : $values[PrestashopRuntime::API_URL]);
-        } catch (InvalidPublicKey | GatewayException $failure) {
-            return $this->displayError($this->trans('The callback public key was refused: ', [], 'Modules.Suawave.Admin') . $failure->getMessage());
+        if (implode('', $wallets) === '') {
+            return $this->displayError($this->trans('Enter at least one wallet address.', [], 'Modules.Suawave.Admin'));
         }
-        try {
-            $testKey = $this->acceptedKey($pastedTestKey, $testMode ? PrestashopRuntime::TEST_API_URL : null);
-        } catch (InvalidPublicKey | GatewayException $failure) {
-            return $this->displayError($this->trans('The test callback public key was refused: ', [], 'Modules.Suawave.Admin') . $failure->getMessage());
+        $title = trim((string) Tools::getValue(PrestashopRuntime::TITLE));
+        foreach ($wallets as $network => $value) {
+            Configuration::updateValue(PrestashopRuntime::walletSetting($network), $value);
         }
-        foreach ($values as $name => $value) {
-            Configuration::updateValue($name, $value);
-        }
-        Configuration::updateValue(PrestashopRuntime::TEST_MODE, $testMode ? '1' : '0');
-        Configuration::updateValue(PrestashopPublicKeyProvider::SETTING, $key);
-        Configuration::updateValue(PrestashopPublicKeyProvider::TEST_SETTING, $testKey);
+        Configuration::updateValue(PrestashopRuntime::TITLE, $title !== '' ? mb_substr($title, 0, 128) : PrestashopRuntime::DEFAULT_TITLE);
+        Configuration::updateValue(PrestashopRuntime::TEST_MODE, (string) Tools::getValue(PrestashopRuntime::TEST_MODE) === '1' ? '1' : '0');
+        PrestashopRuntime::keys()->ensure();
         return $this->displayConfirmation($this->trans('Settings saved.', [], 'Modules.Suawave.Admin'));
-    }
-
-    private function acceptedKey(string $pasted, ?string $fetchFrom): string
-    {
-        if ($pasted === '' && $fetchFrom === null) {
-            return '';
-        }
-        $key = \Suawave\PublicKey::normalize($pasted !== '' ? $pasted : (new GatewayClient($fetchFrom, new CurlTransport()))->publicKey());
-        new SignatureVerifier($key);
-        return $key;
-    }
-
-    private function settingsProblem(array $values): ?string
-    {
-        $apiUrl = parse_url($values[PrestashopRuntime::API_URL]);
-        if (!is_array($apiUrl) || !in_array($apiUrl['scheme'] ?? '', ['http', 'https'], true) || ($apiUrl['host'] ?? '') === '') {
-            return $this->trans('The gateway API base URL must start with https://.', [], 'Modules.Suawave.Admin');
-        }
-        if (preg_match('/^[a-z0-9]+\/[a-z0-9]+$/D', $values[PrestashopRuntime::TICKER]) !== 1) {
-            return $this->trans('The ticker must look like trc20/usdt.', [], 'Modules.Suawave.Admin');
-        }
-        if ($values[PrestashopRuntime::PAYOUT] === '') {
-            return $this->trans('The payout address is required.', [], 'Modules.Suawave.Admin');
-        }
-        $origin = parse_url($values[PrestashopRuntime::ORIGIN]);
-        if (!is_array($origin)
-            || !in_array($origin['scheme'] ?? '', ['http', 'https'], true)
-            || ($origin['host'] ?? '') === ''
-            || isset($origin['path'])
-            || isset($origin['query'])
-        ) {
-            return $this->trans('The shop public origin must be scheme and host only, for example https://shop.example.', [], 'Modules.Suawave.Admin');
-        }
-        if (preg_match('/^[A-Z]{3}$/D', $values[PrestashopRuntime::CURRENCY]) !== 1) {
-            return $this->trans('The order currency must be a three letter code such as USD.', [], 'Modules.Suawave.Admin');
-        }
-        return null;
     }
 
     private function renderForm(): string
     {
-        $text = static fn (string $name, string $label, string $hint): array => [
-            'type' => 'text', 'name' => $name, 'label' => $label, 'desc' => $hint,
+        $inputs = [[
+            'type' => 'text', 'name' => PrestashopRuntime::TITLE,
+            'label' => $this->trans('Title', [], 'Modules.Suawave.Admin'),
+            'desc' => $this->trans('The name of the payment method at checkout.', [], 'Modules.Suawave.Admin'),
+        ]];
+        foreach (array_keys(Networks::ALL) as $network) {
+            $inputs[] = [
+                'type' => 'text', 'name' => PrestashopRuntime::walletSetting($network),
+                'label' => Networks::walletLabel($network),
+                'desc' => $this->trans('The wallet that receives the money. Leave empty if you do not accept this network.', [], 'Modules.Suawave.Admin'),
+            ];
+        }
+        $inputs[] = [
+            'type' => 'switch', 'name' => PrestashopRuntime::TEST_MODE,
+            'label' => $this->trans('Test mode', [], 'Modules.Suawave.Admin'), 'is_bool' => true,
+            'desc' => $this->trans('Try the checkout on the Suawave test environment, no real money moves.', [], 'Modules.Suawave.Admin'),
+            'values' => [
+                ['id' => 'suawave_test_mode_on', 'value' => 1, 'label' => $this->trans('Yes', [], 'Admin.Global')],
+                ['id' => 'suawave_test_mode_off', 'value' => 0, 'label' => $this->trans('No', [], 'Admin.Global')],
+            ],
         ];
         $form = [
             'form' => [
-                'legend' => ['title' => $this->trans('Suawave', [], 'Modules.Suawave.Admin')],
-                'input' => [
-                    $text(PrestashopRuntime::API_URL, 'Gateway API base URL', 'For example https://api.suawave.com, no trailing path.'),
-                    $text(PrestashopRuntime::TICKER, 'Asset and chain (ticker)', 'For example trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.'),
-                    $text(PrestashopRuntime::PAYOUT, 'Payout address', 'Where the gateway forwards the funds. Immutable per ticker and callback once created.'),
-                    $text(PrestashopRuntime::ORIGIN, 'Shop public origin', 'The https origin exactly as the gateway reaches this shop, for example https://shop.example.'),
-                    $text(PrestashopRuntime::CURRENCY, 'Order currency', 'The method is offered only for carts in this currency; the token amount equals the cart total one to one.'),
-                    [
-                        'type' => 'textarea', 'name' => PrestashopPublicKeyProvider::SETTING,
-                        'label' => 'Callback public key',
-                        'desc' => 'Leave empty to fetch it from the gateway when saving. RSA, at least 2048 bits.',
-                    ],
-                    [
-                        'type' => 'switch', 'name' => PrestashopRuntime::TEST_MODE,
-                        'label' => 'Test mode', 'is_bool' => true,
-                        'desc' => 'When on, the module uses the test environment https://testapi.suawave.com (mock chains, no real money) instead of the gateway API base URL, verifies callbacks with the test callback public key and accepts only test callbacks. Off by default.',
-                        'values' => [
-                            ['id' => 'suawave_test_mode_on', 'value' => 1, 'label' => $this->trans('Yes', [], 'Admin.Global')],
-                            ['id' => 'suawave_test_mode_off', 'value' => 0, 'label' => $this->trans('No', [], 'Admin.Global')],
-                        ],
-                    ],
-                    [
-                        'type' => 'textarea', 'name' => PrestashopPublicKeyProvider::TEST_SETTING,
-                        'label' => 'Test callback public key',
-                        'desc' => 'Copy the pubkey field of https://testapi.suawave.com/pubkey/. Leave empty to fetch it when saving with test mode on. Used only in test mode.',
-                    ],
-                ],
+                'legend' => ['title' => $this->trans('Suawave', [], 'Modules.Suawave.Admin'), 'icon' => 'icon-money'],
+                'input' => $inputs,
                 'submit' => ['title' => $this->trans('Save', [], 'Admin.Actions')],
             ],
         ];
@@ -297,16 +295,15 @@ class Suawave extends PaymentModule
         $helper->currentIndex = $this->context->link->getAdminLink('AdminModules', false)
             . '&configure=' . $this->name . '&tab_module=' . $this->tab . '&module_name=' . $this->name;
         $helper->token = Tools::getAdminTokenLite('AdminModules');
-        $helper->fields_value = [
-            PrestashopRuntime::API_URL => PrestashopRuntime::setting(PrestashopRuntime::API_URL),
-            PrestashopRuntime::TICKER => PrestashopRuntime::setting(PrestashopRuntime::TICKER),
-            PrestashopRuntime::PAYOUT => PrestashopRuntime::setting(PrestashopRuntime::PAYOUT),
-            PrestashopRuntime::ORIGIN => PrestashopRuntime::setting(PrestashopRuntime::ORIGIN),
-            PrestashopRuntime::CURRENCY => PrestashopRuntime::setting(PrestashopRuntime::CURRENCY),
-            PrestashopPublicKeyProvider::SETTING => PrestashopRuntime::setting(PrestashopPublicKeyProvider::SETTING),
+        $values = [
+            PrestashopRuntime::TITLE => PrestashopRuntime::title(),
             PrestashopRuntime::TEST_MODE => PrestashopRuntime::isTestMode() ? 1 : 0,
-            PrestashopPublicKeyProvider::TEST_SETTING => PrestashopRuntime::setting(PrestashopPublicKeyProvider::TEST_SETTING),
         ];
+        foreach (array_keys(Networks::ALL) as $network) {
+            $name = PrestashopRuntime::walletSetting($network);
+            $values[$name] = Tools::isSubmit('submitSuawave') ? trim((string) Tools::getValue($name)) : PrestashopRuntime::setting($name);
+        }
+        $helper->fields_value = $values;
         return $helper->generateForm([$form]);
     }
 

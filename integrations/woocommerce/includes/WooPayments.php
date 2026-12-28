@@ -26,7 +26,7 @@ final class WooPayments
         return new self(
             new WooOrderStore(),
             new WpOrderLock($wpdb),
-            static fn (string $ticker, string $address, string $amount): ?string => Settings::client()->qrCode($ticker, $address, $amount)
+            static fn (string $ticker, string $address, string $amount): ?string => Config::client()->qrCode($ticker, $address, $amount)
         );
     }
 
@@ -41,20 +41,34 @@ final class WooPayments
             $ticker,
             $payoutAddress,
             $amount,
-            static fn (string $nonce): string => Settings::callbackUrl('woo', $orderId, $nonce)
+            static fn (string $nonce): string => Config::callbackUrl('woo', $orderId, $nonce)
         );
         $attempt['test_mode'] = $testMode;
+        $attempt['quote_total'] = WooOrderStore::fiatTotal($order);
+        $attempt['quote_currency'] = strtoupper((string) $order->get_currency());
+        $attempt['callback_origin'] = Config::trustedOrigin();
         $renewed = $this->lock->transactional(
             self::lockKey($orderId),
-            fn (Totals $totals): array => [$this->store->renew($orderId, $attempt, $totals), $totals]
+            fn (Totals $totals): array => $this->renewLocked($orderId, $attempt, $totals)
         );
-        if (!$renewed) {
+        if ($renewed !== self::RENEWED) {
             return self::ALREADY_PAID;
         }
         if ($attempt['expires_at'] !== '') {
             wp_schedule_single_event((int) $attempt['expires_at'] + 1, WooOrderStore::EXPIRY_HOOK, [(int) $orderId]);
         }
         return self::RENEWED;
+    }
+
+    private function renewLocked(string $orderId, array $attempt, Totals $totals): array
+    {
+        if (!$this->store->renew($orderId, $attempt, $totals)) {
+            return [self::ALREADY_PAID, $totals];
+        }
+        if ($this->store->settleFromCredit($orderId, $totals)) {
+            return [self::ALREADY_PAID, $totals->paid()];
+        }
+        return [self::RENEWED, $totals];
     }
 
     public function closeIfExpired(string $orderId, int $now): bool

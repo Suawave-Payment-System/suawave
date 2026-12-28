@@ -28,7 +28,7 @@ final class PaymentWindowTest extends TestCase
 
     private function open(GatewayClient $client): array
     {
-        return Checkout::open($client, 'trc20/usdt', 'TOut', '25.00', 'USD', fn (string $nonce): string => 'https://shop.example/cb?nonce=' . $nonce);
+        return Checkout::open($client, 'trc20/usdt', 'TOut', '25.00', 'EUR', fn (string $nonce): string => 'https://shop.example/cb?nonce=' . $nonce);
     }
 
     public function testClientParsesTheDeadline(): void
@@ -52,6 +52,29 @@ final class PaymentWindowTest extends TestCase
         self::assertSame((string) strtotime(self::FIRST), $opened['expires_at']);
         self::assertSame('TA', $opened['address_in']);
         self::assertSame('25.000000', $opened['expected']);
+    }
+
+    public function testUsdOrderIsChargedOneToOneWithoutAConversion(): void
+    {
+        $transport = new ScriptedGateway([$this->created('TA', self::FIRST)]);
+        $opened = Checkout::open(
+            new GatewayClient('https://gw.example', $transport),
+            'bep20/usdc',
+            '0x' . str_repeat('a', 40),
+            '12.00',
+            'usd',
+            fn (string $nonce): string => 'https://shop.example/cb?nonce=' . $nonce
+        );
+        self::assertSame('12.00', $opened['expected']);
+        self::assertCount(1, $transport->urls);
+        self::assertStringContainsString('/bep20/usdc/create/', $transport->urls[0]);
+    }
+
+    public function testNonUsdOrderIsConvertedWithTheGatewayRate(): void
+    {
+        $transport = new ScriptedGateway([$this->convert(), $this->created('TA', self::FIRST)]);
+        $this->open(new GatewayClient('https://gw.example', $transport));
+        self::assertStringContainsString('/trc20/usdt/convert/?value=25.00&from=eur', $transport->urls[0]);
     }
 
     public function testCheckoutRefusesATotalBelowTheMinimum(): void

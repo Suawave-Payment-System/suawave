@@ -1,7 +1,7 @@
 {
   "name": "Suawave",
-  "description": "Accept stablecoin payments such as USDT in OpenCart. An order is paid only after a signed callback verifies.",
-  "version": "1.0.1",
+  "description": "Accept USDT and USDC payments straight to your own wallet. Enter your wallet address, nothing else to set up.",
+  "version": "1.1.0",
   "author": "Suawave",
   "link": "https://suawave.com"
 }

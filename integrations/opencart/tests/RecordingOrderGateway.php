@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Suawave\Tests;
 
 use Suawave\OrderGateway;
+use Suawave\Quote;
 use RuntimeException;
 
 final class RecordingOrderGateway implements OrderGateway
@@ -36,7 +37,7 @@ final class RecordingOrderGateway implements OrderGateway
         $this->customerNotes[] = [$orderId, $comment];
     }
 
-    public function currentPayable(int $orderId): ?array
+    public function currentPayable(int $orderId): ?Quote
     {
         return $this->quotes[$orderId] ?? null;
     }

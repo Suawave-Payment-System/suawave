@@ -17,21 +17,38 @@ use PHPUnit\Framework\TestCase;
 final class MemoryKeys implements PublicKeyProviderInterface
 {
     public int $refreshes = 0;
+    public array $promoted = [];
+    public string $candidateKey = '';
 
     public function __construct(public string $cached, public string $fresh)
     {
     }
 
-    public function current(): string
+    public function pinned(): string
     {
         return $this->cached;
     }
 
-    public function refresh(): string
+    public function candidate(): string
+    {
+        return $this->candidateKey;
+    }
+
+    public function refetch(): string
     {
         $this->refreshes++;
-        $this->cached = $this->fresh;
+        if ($this->fresh === $this->cached) {
+            return '';
+        }
+        $this->candidateKey = $this->fresh;
         return $this->fresh;
+    }
+
+    public function promote(string $pem): void
+    {
+        $this->promoted[] = $pem;
+        $this->cached = $pem;
+        $this->candidateKey = '';
     }
 }
 
@@ -42,7 +59,9 @@ final class MemoryLedger implements PaymentLedgerInterface
     public bool $failNext = false;
     public ?ExpectedPayment $payment;
 
-    public function __construct(string $expectedAmount)
+    public array $quoteChanges = [];
+
+    public function __construct(string $expectedAmount, array $quote = [], array $orderTotal = [])
     {
         $this->payment = new ExpectedPayment(
             Fixtures::ORDER,
@@ -51,7 +70,14 @@ final class MemoryLedger implements PaymentLedgerInterface
             Fixtures::TICKER,
             $expectedAmount,
             '0',
-            false
+            false,
+            null,
+            false,
+            [],
+            null,
+            '',
+            $quote,
+            $orderTotal
         );
     }
 
@@ -67,8 +93,10 @@ final class MemoryLedger implements PaymentLedgerInterface
         string $depositAmount,
         string $newReceivedTotal,
         bool $fullyPaid,
-        ?int $previousAttempt = null
+        ?int $previousAttempt = null,
+        bool $quoteChanged = false
     ): void {
+        $this->quoteChanges[] = $quoteChanged;
         if ($this->failNext) {
             $this->failNext = false;
             throw new \RuntimeException('storage down');
@@ -287,6 +315,83 @@ final class CallbackProcessorTest extends TestCase
         ));
         self::assertTrue($response->isAcknowledged());
         self::assertCount(1, $this->ledger->applied);
+        self::assertSame([$rotated->publicPem], $this->keys->promoted);
+        self::assertSame($rotated->publicPem, $this->keys->cached);
+    }
+
+    public function testStoredCandidateVerifiesWithoutAFetchAndIsPromoted(): void
+    {
+        $rotated = KeyPair::generate(2048);
+        $this->keys->candidateKey = $rotated->publicPem;
+        $body = $this->confirmedBody();
+        $response = $this->processor->handle(new CallbackRequest(
+            'POST',
+            $this->callbackUrl(),
+            $body,
+            'application/json',
+            $rotated->sign($body)
+        ));
+        self::assertTrue($response->isAcknowledged());
+        self::assertSame(0, $this->keys->refreshes);
+        self::assertSame([$rotated->publicPem], $this->keys->promoted);
+    }
+
+    public function testFetchedKeyThatDoesNotVerifyStaysACandidateAndIsNeverPinned(): void
+    {
+        $rotated = KeyPair::generate(2048);
+        $stranger = KeyPair::generate(2048);
+        $this->keys->fresh = $rotated->publicPem;
+        $body = $this->confirmedBody();
+        $response = $this->processor->handle(new CallbackRequest(
+            'POST',
+            $this->callbackUrl(),
+            $body,
+            'application/json',
+            $stranger->sign($body)
+        ));
+        self::assertSame(401, $response->status);
+        self::assertSame([], $this->keys->promoted);
+        self::assertSame(self::$pair->publicPem, $this->keys->cached);
+        self::assertSame($rotated->publicPem, $this->keys->candidateKey);
+    }
+
+    public function testDepositForAQuoteThatNoLongerMatchesTheOrderIsRecordedButNeverPays(): void
+    {
+        $this->ledger = new MemoryLedger(
+            '100.000000',
+            ['amount' => '100.00', 'currency' => 'USD'],
+            ['amount' => '120.00', 'currency' => 'USD']
+        );
+        $this->transaction = new RecordingTransaction($this->events, $this->ledger);
+        $this->processor = new CallbackProcessor(new SignatureVerifier(), $this->keys, $this->ledger, $this->events, $this->transaction);
+        $response = $this->processor->handle($this->post($this->confirmedBody()));
+        self::assertTrue($response->isAcknowledged());
+        self::assertSame([[$this->ledger->applied[0][0], '100.000000', '100.000000', false]], $this->ledger->applied);
+        self::assertSame([true], $this->ledger->quoteChanges);
+    }
+
+    public function testDepositPaysWhenTheQuoteStillMatchesOrWasNeverStored(): void
+    {
+        foreach ([
+            [['amount' => '100.00', 'currency' => 'USD'], ['amount' => '100.00', 'currency' => 'usd']],
+            [[], ['amount' => '120.00', 'currency' => 'USD']],
+        ] as [$quote, $total]) {
+            $this->events = new MemoryEvents();
+            $this->ledger = new MemoryLedger('100.000000', $quote, $total);
+            $this->transaction = new RecordingTransaction($this->events, $this->ledger);
+            $this->processor = new CallbackProcessor(new SignatureVerifier(), $this->keys, $this->ledger, $this->events, $this->transaction);
+            $this->processor->handle($this->post($this->confirmedBody()));
+            self::assertTrue($this->ledger->applied[0][3]);
+            self::assertSame([false], $this->ledger->quoteChanges);
+        }
+    }
+
+    public function testNoPinnedKeyAnswers503AndLeavesOrderUntouched(): void
+    {
+        $this->keys->cached = '';
+        $response = $this->processor->handle($this->post($this->confirmedBody()));
+        self::assertSame(503, $response->status);
+        self::assertSame([], $this->ledger->applied);
     }
 
     public function testUnparseableKeyAnswers503AndLeavesOrderUntouched(): void

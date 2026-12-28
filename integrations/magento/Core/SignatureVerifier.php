@@ -18,6 +18,19 @@ class SignatureVerifier
         return openssl_verify($signedBytes, $signature, $key, OPENSSL_ALGO_SHA256) === 1;
     }
 
+    public function isUsable(string $publicKeyPem): bool
+    {
+        if ($publicKeyPem === '') {
+            return false;
+        }
+        try {
+            $this->loadKey($publicKeyPem);
+        } catch (InvalidKeyException $invalid) {
+            return false;
+        }
+        return true;
+    }
+
     private function loadKey(string $publicKeyPem): \OpenSSLAsymmetricKey
     {
         $key = openssl_pkey_get_public($publicKeyPem);

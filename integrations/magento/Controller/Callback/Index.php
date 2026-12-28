@@ -6,6 +6,7 @@ namespace Suawave\Payment\Controller\Callback;
 
 use Suawave\Payment\Core\CallbackProcessor;
 use Suawave\Payment\Core\CallbackRequest;
+use Suawave\Payment\Model\CallbackOriginResolver;
 use Suawave\Payment\Model\Config;
 use Magento\Framework\App\CsrfAwareActionInterface;
 use Magento\Framework\App\Request\Http;
@@ -22,7 +23,8 @@ class Index implements HttpGetActionInterface, HttpPostActionInterface, CsrfAwar
         private readonly Http $request,
         private readonly ResultFactory $resultFactory,
         private readonly CallbackProcessor $processor,
-        private readonly Config $config
+        private readonly Config $config,
+        private readonly CallbackOriginResolver $origins
     ) {
     }
 
@@ -31,7 +33,8 @@ class Index implements HttpGetActionInterface, HttpPostActionInterface, CsrfAwar
         $signature = $this->request->getHeader('x-ca-signature');
         $outcome = $this->processor->handle(new CallbackRequest(
             (string) $this->request->getMethod(),
-            $this->config->externalOrigin() . (string) $this->request->getRequestUri(),
+            $this->origins->resolve($this->param('order'), $this->param('nonce'))
+                . (string) $this->request->getRequestUri(),
             (string) $this->request->getContent(),
             (string) $this->request->getHeader('Content-Type'),
             is_string($signature) ? $signature : '',
@@ -42,6 +45,12 @@ class Index implements HttpGetActionInterface, HttpPostActionInterface, CsrfAwar
         $result->setHeader('Content-Type', 'text/plain', true);
         $result->setContents($outcome->body);
         return $result;
+    }
+
+    private function param(string $name): string
+    {
+        $value = $this->request->getQuery($name);
+        return is_string($value) ? $value : '';
     }
 
     public function createCsrfValidationException(RequestInterface $request): ?InvalidRequestException

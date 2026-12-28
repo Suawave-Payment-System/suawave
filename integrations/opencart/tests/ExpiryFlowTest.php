@@ -15,6 +15,7 @@ use Suawave\HttpResponse;
 use Suawave\HttpTransport;
 use Suawave\PaymentPage;
 use Suawave\PaymentRecord;
+use Suawave\Quote;
 use Suawave\SignatureVerifier;
 use PHPUnit\Framework\TestCase;
 
@@ -37,8 +38,8 @@ final class ExpiryFlowTest extends TestCase
         $this->pair = TestKeyPair::generate();
         $this->store = new InMemoryPaymentStore();
         $this->orders = new RecordingOrderGateway();
-        $this->orders->quotes[55] = ['amount' => '25.00', 'ticker' => 'trc20/usdt'];
-        $this->processor = new CallbackProcessor(new SignatureVerifier($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders);
+        $this->orders->quotes[55] = new Quote('25.00', 'USD');
+        $this->processor = new CallbackProcessor(new StaticKeys($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders);
         $this->now = strtotime(self::FIRST) - 3600;
     }
 
@@ -46,11 +47,11 @@ final class ExpiryFlowTest extends TestCase
     {
         $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $service = $this->service($transport);
-        $first = $service->begin(55, '25.00');
+        $first = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->now = strtotime(self::FIRST);
         $this->store->operations = [];
-        $second = $service->begin(55, '25.00');
+        $second = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertNotSame($first->nonce, $second->nonce);
         $this->assertSame('TB', $second->addressIn);
@@ -66,9 +67,9 @@ final class ExpiryFlowTest extends TestCase
     public function testSupersededAttemptConfirmedAfterTheNewOnePaidAddsOneNoteAndKeepsTheStatus(): void
     {
         $service = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $old = $service->begin(55, '25.00');
+        $old = $service->begin(55, new Quote('25.00', 'USD'));
         $this->now = strtotime(self::FIRST) + 60;
-        $new = $service->begin(55, '25.00');
+        $new = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertSame('paid', $this->processor->process($this->confirmed($new, 'uuid-new', '25.000000'))->reason);
         $late = $this->processor->process($this->confirmed($old, 'uuid-old', '25.000000'));
@@ -88,9 +89,9 @@ final class ExpiryFlowTest extends TestCase
     {
         $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $service = $this->service($transport);
-        $old = $service->begin(55, '25.00');
+        $old = $service->begin(55, new Quote('25.00', 'USD'));
         $this->now = strtotime(self::FIRST) + 60;
-        $new = $service->begin(55, '25.00');
+        $new = $service->begin(55, new Quote('25.00', 'USD'));
         $this->store->operations = [];
 
         $paid = $this->processor->process($this->confirmed($old, 'uuid-old', '25.000000'));
@@ -106,7 +107,7 @@ final class ExpiryFlowTest extends TestCase
         $this->assertCount(1, $this->orders->notes);
         $this->assertStringContainsString('payment received on a previous attempt, reconcile', $this->orders->notes[0][1]);
 
-        $again = $service->begin(55, '25.00');
+        $again = $service->begin(55, new Quote('25.00', 'USD'));
         $this->assertSame('TA', $again->addressIn);
         $this->assertCount(2, $transport->requested);
         $this->assertSame(['status' => 'paid', 'window_closed' => false], $this->page()->confirmPayload($again, $this->now));
@@ -116,7 +117,7 @@ final class ExpiryFlowTest extends TestCase
 
     public function testExtraDepositOnAPaidAttemptAddsOneNoteAndNeverPaysAgain(): void
     {
-        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, '25.00');
+        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, new Quote('25.00', 'USD'));
 
         $this->processor->process($this->confirmed($record, 'uuid-1', '25.000000'));
         $extra = $this->processor->process($this->confirmed($record, 'uuid-2', '5.000000'));
@@ -131,14 +132,14 @@ final class ExpiryFlowTest extends TestCase
     {
         $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $service = $this->service($transport);
-        $old = $service->begin(55, '25.00');
+        $old = $service->begin(55, new Quote('25.00', 'USD'));
         $this->now = strtotime(self::FIRST) + 60;
         $outcomes = [];
         $transport->during[1] = function () use ($old, &$outcomes): void {
             $outcomes[] = $this->processor->process($this->confirmed($old, 'uuid-old', '25.000000'))->reason;
         };
 
-        $result = $service->begin(55, '25.00');
+        $result = $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertSame(['paid'], $outcomes);
         $this->assertSame('TA', $result->addressIn);
@@ -154,11 +155,11 @@ final class ExpiryFlowTest extends TestCase
     {
         $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $service = $this->service($transport);
-        $record = $service->begin(55, '25.00');
+        $record = $service->begin(55, new Quote('25.00', 'USD'));
         $this->processor->process($this->confirmed($record, 'uuid-1', '25.000000'));
         $this->now = strtotime(self::FIRST) + 3600;
 
-        $again = $service->begin(55, '25.00');
+        $again = $service->begin(55, new Quote('25.00', 'USD'));
         $payload = $this->page()->confirmPayload($again, $this->now);
 
         $this->assertCount(1, $transport->requested);
@@ -171,11 +172,11 @@ final class ExpiryFlowTest extends TestCase
     {
         $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]);
         $service = $this->service($transport);
-        $record = $service->begin(55, '25.00');
+        $record = $service->begin(55, new Quote('25.00', 'USD'));
         $this->processor->process($this->pending($record, 'uuid-p'));
         $this->now = strtotime(self::FIRST) + 60;
 
-        $again = $service->begin(55, '25.00');
+        $again = $service->begin(55, new Quote('25.00', 'USD'));
         $payload = $this->page()->confirmPayload($again, $this->now);
 
         $this->assertCount(1, $transport->requested);
@@ -186,7 +187,7 @@ final class ExpiryFlowTest extends TestCase
 
     public function testPayloadsShowTheAddressInsideTheWindowAndOnlyTheClosedTextWithTheOrderIdAfterIt(): void
     {
-        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, '25.00');
+        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, new Quote('25.00', 'USD'));
         $page = $this->page();
 
         $open = $page->confirmPayload($record, $this->now);
@@ -228,7 +229,7 @@ final class ExpiryFlowTest extends TestCase
     {
         $service = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND), $this->answer('TC', self::THIRD)]));
         $notifier = $this->notifier();
-        $service->begin(55, '25.00');
+        $service->begin(55, new Quote('25.00', 'USD'));
 
         $this->assertSame(0, $notifier->sweep($this->now));
         $this->store->operations = [];
@@ -239,14 +240,14 @@ final class ExpiryFlowTest extends TestCase
         $this->assertSame(PaymentRecord::AWAITING, $this->store->records['TA']->status);
 
         $this->now = strtotime(self::FIRST) + 600;
-        $second = $service->begin(55, '25.00');
+        $second = $service->begin(55, new Quote('25.00', 'USD'));
         $this->assertSame(0, $notifier->sweep(strtotime(self::SECOND) - 1));
         $this->assertSame(1, $notifier->sweep(strtotime(self::SECOND)));
         $this->assertSame(0, $notifier->sweep(strtotime(self::SECOND) + 600));
         $this->assertSame([[55, 'Order 55 closed on 2026-11-09 15:00 (Europe/Istanbul).'], [55, 'Order 55 closed on 2026-11-10 15:00 (Europe/Istanbul).']], $this->orders->customerNotes);
 
         $this->now = strtotime(self::SECOND) + 600;
-        $third = $service->begin(55, '25.00');
+        $third = $service->begin(55, new Quote('25.00', 'USD'));
         $this->processor->process($this->confirmed($third, 'uuid-3', '25.000000'));
         $this->assertSame(0, $notifier->sweep(strtotime(self::THIRD) + 600));
         $this->assertCount(2, $this->orders->customerNotes);
@@ -255,7 +256,7 @@ final class ExpiryFlowTest extends TestCase
 
     public function testNoNoteWhenTheOrderWasPaidBetweenTheReadAndTheNote(): void
     {
-        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, '25.00');
+        $record = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, new Quote('25.00', 'USD'));
         $this->processor->process($this->confirmed($record, 'uuid-1', '25.000000'));
 
         $this->assertFalse($this->notifier()->noteIfDue($record, strtotime(self::FIRST) + 60));
@@ -265,9 +266,9 @@ final class ExpiryFlowTest extends TestCase
     public function testSupersededUnpaidAttemptIsNotNotedAfterTheReplacementPaid(): void
     {
         $service = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::SECOND)]));
-        $service->begin(55, '25.00');
+        $service->begin(55, new Quote('25.00', 'USD'));
         $this->now = strtotime(self::FIRST) + 60;
-        $new = $service->begin(55, '25.00');
+        $new = $service->begin(55, new Quote('25.00', 'USD'));
         $this->processor->process($this->confirmed($new, 'uuid-new', '25.000000'));
 
         $this->assertSame(0, $this->notifier()->sweep(strtotime(self::THIRD)));
@@ -290,12 +291,41 @@ final class ExpiryFlowTest extends TestCase
         $this->assertNull($this->store->findOverdue(strtotime(self::FIRST) + 60));
     }
 
-    private function service(InterleavingTransport $transport): CheckoutService
+    public function testAnAttemptIsNeverSupersededByAnotherCoin(): void
+    {
+        $transport = new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('0xB', self::SECOND)]);
+        $this->service($transport)->begin(55, new Quote('25.00', 'USD'));
+        $this->now = strtotime(self::FIRST);
+
+        try {
+            $this->service($transport, 'bep20/usdt')->begin(55, new Quote('25.00', 'USD'));
+            $this->fail('another coin was accepted');
+        } catch (\Suawave\GatewayException $refused) {
+            $this->assertStringContainsString('trc20/usdt', $refused->getMessage());
+        }
+
+        $this->assertCount(1, $transport->requested);
+        $this->assertSame(['TA'], array_keys($this->store->records));
+        $this->assertSame(PaymentRecord::AWAITING, $this->store->records['TA']->status);
+    }
+
+    public function testAPaidAttemptIsReturnedWhateverCoinIsAskedFor(): void
+    {
+        $this->store->save(new PaymentRecord(55, 'n', 'trc20/usdt', 'TA', 'TPayout', '25.00', '10.000000', '25.000000', PaymentRecord::PAID, strtotime(self::FIRST)));
+        $transport = new InterleavingTransport([]);
+
+        $record = $this->service($transport, 'bep20/usdt')->begin(55, new Quote('25.00', 'USD'));
+
+        $this->assertSame('TA', $record->addressIn);
+        $this->assertSame([], $transport->requested);
+    }
+
+    private function service(InterleavingTransport $transport, string $ticker = 'trc20/usdt'): CheckoutService
     {
         return new CheckoutService(
             new GatewayClient('https://api.example', $transport),
             $this->store,
-            'trc20/usdt',
+            $ticker,
             'TPayout',
             self::ORIGIN . self::PATH,
             fn (): int => $this->now

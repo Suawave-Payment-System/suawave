@@ -1,44 +1,44 @@
 <?php
 
 $_['heading_title'] = 'Suawave';
+$_['text_suawave'] = '<a href="https://suawave.com" target="_blank" rel="noopener"><img src="../extension/suawave/admin/view/image/suawave.png" alt="Suawave" title="Suawave" style="height: 32px; width: 32px;"/></a>';
 $_['text_extension'] = 'Extensions';
 $_['text_home'] = 'Home';
 $_['text_success'] = 'Success: the settings were saved.';
 $_['text_edit'] = 'Edit Suawave';
-$_['text_enabled'] = 'Enabled';
-$_['text_disabled'] = 'Disabled';
+$_['text_intro'] = 'Enter the wallet that receives the money for each network you accept. One wallet is enough. Everything else is set up by the extension.';
 
 $_['entry_status'] = 'Status';
-$_['entry_base_url'] = 'Gateway API base URL';
-$_['entry_ticker'] = 'Asset and chain (ticker)';
-$_['entry_payout_address'] = 'Payout address';
-$_['entry_public_key'] = 'Callback public key';
-$_['entry_external_origin'] = 'Shop public origin';
-$_['entry_order_currency'] = 'Order currency';
-$_['entry_pending_status'] = 'Order status while waiting for payment';
-$_['entry_paid_status'] = 'Order status after a confirmed payment';
-$_['entry_sort_order'] = 'Sort order';
+$_['entry_title'] = 'Title at checkout';
 $_['entry_test_mode'] = 'Test mode';
-$_['entry_test_public_key'] = 'Test callback public key';
-$_['text_test_mode_notice'] = 'Test mode is on: the shop talks to https://testapi.suawave.com, payments run on mock chains with no real funds, and only callbacks from the test environment are accepted. Turn test mode off before taking real payments.';
-$_['entry_callback_url'] = 'Callback endpoint of this shop';
 
-$_['help_base_url'] = 'Base URL of the gateway public API, for example https://api.suawave.com. No trailing path.';
-$_['help_ticker'] = 'Lowercase ticker including the slash, for example trc20/usdt or bep20/usdt. Use only tickers enabled by your gateway.';
-$_['help_payout_address'] = 'The address that receives the forwarded funds.';
-$_['help_public_key'] = 'PEM public key of the gateway (GET /pubkey/). Leave empty to fetch it from the gateway when saving.';
-$_['help_test_mode'] = 'When on, the shop uses https://testapi.suawave.com instead of the base URL above and verifies callbacks with the test callback public key. Orders get a test-mode note. Off by default.';
-$_['help_test_public_key'] = 'Copy the pubkey field of https://testapi.suawave.com/pubkey/. Leave empty to fetch it from the test environment when saving with test mode on. Used only while test mode is on.';
-$_['help_external_origin'] = 'The https origin exactly as the gateway reaches this shop, for example https://shop.example. Callback signatures are verified against it.';
-$_['help_order_currency'] = 'Only orders in this currency can be paid. The gateway amount is the order total in this currency, one to one with the token.';
+$_['help_title'] = 'Shown to the customer in the list of payment methods.';
+$_['help_wallet'] = 'Leave empty if you do not accept this network.';
+$_['help_test_mode'] = 'Runs the checkout on the Suawave test environment, no real money moves.';
+$_['text_test_mode_notice'] = 'Test mode is on: payments run on the Suawave test environment with no real money. Turn it off before taking real payments.';
+$_['text_key_retry'] = 'Suawave could not fetch its signing key yet, so the payment method is hidden at checkout. The shop retries in %d minute(s); check that it can reach https://api.suawave.com.';
+$_['text_key_missing'] = 'Suawave could not fetch its signing key yet, so the payment method is hidden at checkout. Click Save to try again; check that the shop can reach https://api.suawave.com.';
 
 $_['error_permission'] = 'Warning: you do not have permission to modify this extension.';
-$_['error_base_url'] = 'The gateway API base URL must start with http:// or https://.';
-$_['error_ticker'] = 'The ticker is required.';
-$_['error_payout_address'] = 'The payout address is required.';
-$_['error_external_origin'] = 'The shop public origin must be an https origin without a path.';
-$_['error_public_key_fetch'] = 'The public key could not be fetched from the gateway.';
-$_['error_public_key'] = 'The callback public key is not usable.';
-$_['error_test_public_key_fetch'] = 'The test callback public key could not be fetched from https://testapi.suawave.com.';
-$_['error_test_public_key'] = 'The test callback public key is not usable.';
-$_['error_test_public_key_same'] = 'The test callback public key is the live key. Copy the pubkey field of https://testapi.suawave.com/pubkey/.';
+$_['error_warning'] = 'Warning: please check the wallet addresses.';
+$_['error_wallet_tron'] = 'This is not a valid TRON address. Copy the whole address from your wallet: T followed by 33 characters, the checksum is checked.';
+$_['error_wallet_bsc'] = 'This is not a valid BNB Smart Chain address. Copy the whole address from your wallet: 0x followed by 40 hexadecimal characters. A mixed upper and lower case address must match its checksum exactly, so do not retype or change the case of single letters.';
+$_['error_wallet_eth'] = 'This is not a valid Ethereum address. Copy the whole address from your wallet: 0x followed by 40 hexadecimal characters. A mixed upper and lower case address must match its checksum exactly, so do not retype or change the case of single letters.';
+$_['error_no_wallet'] = 'Enter at least one wallet address.';
+$_['error_key_fetch'] = 'The settings were saved, but the Suawave signing key could not be fetched, so the payment method stays hidden at checkout. Check that the shop can reach https://api.suawave.com. The shop retries by itself in %d minute(s).';
+
+$_['text_order_title'] = 'Suawave payment';
+$_['text_order_none'] = 'The customer has not opened the Suawave payment step yet, so no deposit address exists for this order.';
+$_['text_order_state'] = 'Status';
+$_['text_order_coin'] = 'Coin';
+$_['text_order_amount'] = 'Amount to pay';
+$_['text_order_quote'] = 'Order total';
+$_['text_order_received'] = 'Received so far';
+$_['text_order_address'] = 'Deposit address';
+$_['text_order_deadline'] = 'Pay before';
+$_['text_order_payout'] = 'Paid out to';
+$_['text_state_waiting'] = 'Waiting for the payment';
+$_['text_state_detected'] = 'Deposit detected, waiting for confirmation';
+$_['text_state_paid'] = 'Paid';
+$_['text_state_closed'] = 'Payment window closed without a confirmed payment';
+$_['text_state_superseded'] = 'Replaced by a newer deposit address';
