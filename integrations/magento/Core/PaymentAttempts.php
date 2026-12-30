@@ -57,10 +57,14 @@ class PaymentAttempts
 
     private function noteLocked(ExpectedPayment $current, int $now, callable $expiryNote): bool
     {
-        if (!PaymentWindow::noteDue($current->expiresAt, $current->paid, $current->expiryNoted, $now)) {
+        if (!PaymentWindow::noteDue($current->expiresAt, $current->paid, $current->expiryNoted, $now)
+            || $current->confirmingTickerAt($now) !== ''
+        ) {
             return false;
         }
-        $this->ledger->recordExpiry($current->orderReference, $current->nonce, $expiryNote((int) $current->expiresAt));
+        $unconfirmed = $current->confirmingTicker !== '';
+        $marker = $current->nonce . ($unconfirmed ? ExpectedPayment::CONFIRMATION_LAPSE_SUFFIX : '');
+        $this->ledger->recordExpiry($current->orderReference, $marker, $expiryNote((int) $current->expiresAt, $unconfirmed));
         return true;
     }
 
@@ -72,7 +76,7 @@ class PaymentAttempts
         if ($payment->paid) {
             return self::PAID;
         }
-        if (!PaymentWindow::isClosed($payment->expiresAt, $now)) {
+        if (PaymentView::state($payment, $now) !== PaymentView::CLOSED) {
             return self::OPEN;
         }
         return null;

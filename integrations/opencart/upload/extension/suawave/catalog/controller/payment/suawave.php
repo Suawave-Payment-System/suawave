@@ -31,10 +31,12 @@ class Suawave extends \Opencart\System\Engine\Controller
         if ($this->ensureSchema()) {
             $this->sweepExpired();
         }
-        $data['confirm'] = $this->url->link('extension/suawave/payment/suawave.confirm', 'language=' . $this->config->get('config_language'));
-        $data['status'] = $this->url->link('extension/suawave/payment/suawave.status', 'language=' . $this->config->get('config_language'));
+        $orderId = (int) ($this->session->data['order_id'] ?? 0);
+        $args = 'language=' . $this->config->get('config_language') . '&order_id=' . $orderId;
+        $data['confirm'] = $this->url->link('extension/suawave/payment/suawave.confirm', $args);
+        $data['status'] = $this->url->link('extension/suawave/payment/suawave.status', $args);
         $data['success'] = $this->url->link('checkout/success', 'language=' . $this->config->get('config_language'));
-        $ticker = $this->settings()->tickerForOrder((string) ($this->session->data['payment_method']['code'] ?? ''), $this->previousTicker((int) ($this->session->data['order_id'] ?? 0)));
+        $ticker = $this->settings()->tickerForOrder((string) ($this->session->data['payment_method']['code'] ?? ''), $this->previousTicker($orderId));
         $data['coin'] = $ticker === '' ? '' : Networks::coinLabel($ticker);
         $data['title'] = $this->settings()->title();
         $this->load->model('extension/suawave/payment/suawave');
@@ -48,7 +50,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         $this->load->language('extension/suawave/payment/suawave');
         $json = [];
 
-        $orderId = (int) ($this->session->data['order_id'] ?? 0);
+        $orderId = $this->checkoutOrderId();
         $method = (string) ($this->session->data['payment_method']['code'] ?? '');
         $this->load->model('extension/suawave/payment/suawave');
         $amounts = $orderId > 0 ? $this->model_extension_suawave_payment_suawave->getOrderAmounts($orderId) : null;
@@ -92,23 +94,24 @@ class Suawave extends \Opencart\System\Engine\Controller
 
     public function status(): void
     {
-        $orderId = (int) ($this->session->data['order_id'] ?? 0);
+        $orderId = $this->checkoutOrderId();
         $record = null;
         if ($orderId > 0 && $this->ensureSchema()) {
-            $this->sweepExpired();
             $store = $this->paymentStore();
-            $record = $store->findPaidByOrderId($orderId) ?? $store->findByOrderId($orderId);
+            $record = $store->findCurrentPayment($orderId);
             if ($record !== null && $record->isOverdue(time())) {
                 $this->expiryNotifier()->noteIfDue($record, time());
             }
         }
         $json = $this->paymentPage()->statusPayload($record, time());
+        $this->response->addHeader('Cache-Control: private, no-store');
         $this->response->addHeader('Content-Type: application/json');
         $this->response->setOutput(json_encode($json));
     }
 
     public function callback(): void
     {
+        $this->load->language('extension/suawave/payment/suawave');
         $request = CallbackRequest::fromServer($_SERVER, (string) file_get_contents('php://input'));
         if (!$this->ensureSchema()) {
             $this->respond(503, 'schema_unavailable');
@@ -130,13 +133,21 @@ class Suawave extends \Opencart\System\Engine\Controller
             $this->paymentStore(),
             $this->orderGateway(),
             $this->testMode(),
-            rtrim($this->settings()->value('external_origin'), '/')
+            rtrim($this->settings()->value('external_origin'), '/'),
+            $this->language->get('text_detected_note')
         );
         $outcome = $processor->process($request);
         if ($outcome->httpStatus !== 200) {
             $this->log->write('suawave: callback refused: ' . $outcome->reason);
         }
         $this->respond($outcome->httpStatus, $outcome->body);
+    }
+
+    private function checkoutOrderId(): int
+    {
+        $sessionOrderId = (int) ($this->session->data['order_id'] ?? 0);
+        $requestedOrderId = (int) ($this->request->get['order_id'] ?? $sessionOrderId);
+        return $requestedOrderId === $sessionOrderId ? $sessionOrderId : 0;
     }
 
     private function previousTicker(int $orderId): ?string
@@ -146,7 +157,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         }
         try {
             $store = $this->paymentStore();
-            $record = $store->findPaidByOrderId($orderId) ?? $store->findByOrderId($orderId);
+            $record = $store->findCurrentPayment($orderId);
         } catch (Throwable $failure) {
             $this->log->write('suawave: ' . $failure->getMessage());
             return null;
@@ -180,7 +191,7 @@ class Suawave extends \Opencart\System\Engine\Controller
     {
         $this->load->language('extension/suawave/payment/suawave');
         $texts = [];
-        foreach (['text_pay_before', 'text_closed', 'text_instruction', 'text_remaining', 'text_below_minimum', 'text_covered'] as $key) {
+        foreach (['text_pay_before', 'text_closed', 'text_instruction', 'text_remaining', 'text_below_minimum', 'text_covered', 'text_detected', 'text_eta_tron', 'text_eta_bsc', 'text_eta_eth', 'text_eta_other'] as $key) {
             $texts[$key] = $this->language->get($key);
         }
         $zone = (string) $this->config->get('config_timezone');
@@ -272,7 +283,8 @@ class Suawave extends \Opencart\System\Engine\Controller
             $this->paymentStore(),
             $ticker,
             $this->settings()->walletFor($ticker),
-            ShopUrl::base($this->shopUrl()) . OpenCartSettings::CALLBACK_ROUTE
+            ShopUrl::base($this->shopUrl()) . OpenCartSettings::CALLBACK_ROUTE,
+            expiry: $this->expiryNotifier()
         );
     }
 }

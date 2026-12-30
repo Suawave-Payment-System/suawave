@@ -49,10 +49,7 @@ class CallbackProcessor
         if ($uuid === '' || strlen($uuid) > 64 || ($pending !== '0' && $pending !== '1')) {
             return CallbackResponse::rejected(400, 'malformed callback');
         }
-        if ($pending === '1') {
-            return CallbackResponse::acknowledged();
-        }
-        return $this->handleConfirmed($uuid, $fields);
+        return $this->handleDeposit($uuid, $fields, $pending === '1');
     }
 
     private function signatureMatches(string $signature, string $signedBytes): bool
@@ -88,7 +85,7 @@ class CallbackProcessor
         return array_key_exists('livemode', $fields) && $fields['livemode'] === self::TEST_LIVEMODE;
     }
 
-    private function handleConfirmed(string $uuid, array $fields): CallbackResponse
+    private function handleDeposit(string $uuid, array $fields, bool $pending): CallbackResponse
     {
         $reference = $fields['order'] ?? '';
         $nonce = $fields['nonce'] ?? '';
@@ -96,39 +93,43 @@ class CallbackProcessor
         $coin = $fields['coin'] ?? '';
         $amount = $fields['value_coin'] ?? '';
         $deposit = $fields['txid_in'] ?? '';
+        $payout = is_string($fields['txid_out'] ?? null) ? $fields['txid_out'] : '';
         if (preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $reference) !== 1
             || $nonce === ''
             || $address === ''
             || $coin === ''
             || $deposit === ''
-            || !Decimal::isValid($amount)
-            || !Decimal::isPositive($amount)
+            || (!$pending && (!Decimal::isValid($amount) || !Decimal::isPositive($amount)))
         ) {
             return CallbackResponse::rejected(400, 'malformed callback');
         }
 
         return $this->transactions->runLocked(
             $reference,
-            fn (): CallbackResponse => $this->applyConfirmed(
+            fn (): CallbackResponse => $this->applyDeposit(
                 $reference,
                 $nonce,
                 $address,
                 $coin,
                 $uuid,
                 $deposit,
-                $amount
+                $amount,
+                $pending,
+                $payout
             )
         );
     }
 
-    private function applyConfirmed(
+    private function applyDeposit(
         string $reference,
         string $nonce,
         string $address,
         string $coin,
         string $uuid,
         string $deposit,
-        string $amount
+        string $amount,
+        bool $pending,
+        string $payout = ''
     ): CallbackResponse {
         $current = $this->ledger->find($reference);
         if ($current === null) {
@@ -137,6 +138,13 @@ class CallbackProcessor
         $attempt = $this->matchingAttempt($current, $nonce, $address, $coin);
         if ($attempt === false) {
             return CallbackResponse::rejected(403, 'callback does not match the order');
+        }
+        if ($pending) {
+            if (!$current->paid) {
+                $ticker = $attempt === null ? $current->ticker : $current->previous[$attempt]['ticker'];
+                $this->ledger->recordPending($reference, $nonce, $deposit, $ticker);
+            }
+            return CallbackResponse::acknowledged();
         }
         if (!$this->events->claim($uuid, $reference, $deposit)) {
             return CallbackResponse::acknowledged();
@@ -157,7 +165,8 @@ class CallbackProcessor
             $total,
             !$quoteChanged && Decimal::atLeast($total, $expected),
             $attempt,
-            $quoteChanged
+            $quoteChanged,
+            $payout
         );
         return CallbackResponse::acknowledged();
     }

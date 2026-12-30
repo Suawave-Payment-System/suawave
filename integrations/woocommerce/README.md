@@ -16,7 +16,7 @@ A WooCommerce payment gateway (also usable from plain WordPress) that takes USDT
 
 Alternatively, install the repository zip:
 
-1. Run `make integrations-package` in the repository root and take `dist/integrations/suawave-payment.zip`; it contains `suawave-payments/suawave-payment.php`, `readme.txt`, `includes/` and the files in `assets/` (`assets/blocks.js`, `assets/suawave-icon.png`, `assets/suawave-logo.png`). The plugin has no runtime dependencies. The wordpress.org images are in `.wordpress-org/`.
+1. Run `make integrations-package` in the repository root and take `dist/integrations/suawave-payment.zip`; it contains `suawave-payments/suawave-payment.php`, `readme.txt`, `includes/` and the files in `assets/` (`assets/blocks.js`, `assets/payment-status.js`, `assets/suawave-icon.png`, `assets/suawave-logo.png`). The plugin has no runtime dependencies. The wordpress.org images are in `.wordpress-org/`.
 2. WordPress admin, Plugins, Add New, Upload Plugin. Activate it.
 3. WooCommerce, Settings, Payments, Suawave Payments.
 
@@ -130,7 +130,9 @@ $invoice = suawave_create_invoice('invoice-42', '25.50');
 $invoice = suawave_create_invoice('invoice-43', '25.50', 'bep20/usdc');
 ```
 
-Without a ticker the first offered coin is used. It returns the address, amount, minimum and QR data URI to show. When the confirmed deposits cover the amount, the action `suawave_invoice_paid` fires once with the reference and invoice, and `suawave_invoice_is_paid('invoice-42')` returns true. The `suawave_invoice_detected` action fires on a pending callback and must not be used to release goods.
+Without a ticker the first offered coin is used. It returns the address, amount, minimum and QR data URI to show. When the confirmed deposits cover the amount, the action `suawave_invoice_paid` fires once with the reference and invoice, and `suawave_invoice_is_paid('invoice-42')` returns true. The `suawave_invoice_detected` action reports the detected transfer while the invoice waits for network confirmation.
+
+On the customer's authorized invoice page, output `suawave_invoice_instructions($reference)` instead of displaying the initial address and amount directly. It shows the amount still due, updates when a transfer is detected or confirmed, and hides the address during confirmation.
 
 ## License
 

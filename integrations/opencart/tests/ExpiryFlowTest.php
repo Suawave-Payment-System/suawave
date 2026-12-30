@@ -39,7 +39,7 @@ final class ExpiryFlowTest extends TestCase
         $this->store = new InMemoryPaymentStore();
         $this->orders = new RecordingOrderGateway();
         $this->orders->quotes[55] = new Quote('25.00', 'USD');
-        $this->processor = new CallbackProcessor(new StaticKeys($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders);
+        $this->processor = new CallbackProcessor(new StaticKeys($this->pair->publicPem), self::ORIGIN, $this->store, $this->orders, clock: fn (): int => $this->now);
         $this->now = strtotime(self::FIRST) - 3600;
     }
 
@@ -101,7 +101,7 @@ final class ExpiryFlowTest extends TestCase
         $this->assertSame('paid', $paid->reason);
         $this->assertSame('already_paid', $second->reason);
         $this->assertSame([55], $this->orders->paidOrders);
-        $this->assertStringContainsString('completed on TA', $this->orders->paidComments[0]);
+        $this->assertStringContainsString('confirmed on TRON to TA', $this->orders->paidComments[0]);
         $this->assertSame(PaymentRecord::PAID, $this->store->records['TA']->status);
         $this->assertSame('TA', $this->store->findPaidByOrderId(55)->addressIn);
         $this->assertCount(1, $this->orders->notes);
@@ -181,8 +181,68 @@ final class ExpiryFlowTest extends TestCase
 
         $this->assertCount(1, $transport->requested);
         $this->assertSame(PaymentRecord::DETECTED, $again->status);
-        $this->assertSame(['status' => 'detected', 'window_closed' => true], $payload);
+        $this->assertSame([
+            'status' => 'detected',
+            'window_closed' => true,
+            'message' => 'Payment received — confirming on TRON, usually about 1 minute.',
+        ], $payload);
         $this->assertSame('paid', $this->processor->process($this->confirmed($record, 'uuid-c', '25.000000'))->reason);
+    }
+
+    public function testUnconfirmedTransferClosesAfterGraceAndCanStillPayAfterRenewal(): void
+    {
+        $service = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::THIRD)]));
+        $first = $service->begin(55, new Quote('25.00', 'USD'));
+        $this->assertSame('pending', $this->processor->process($this->pending($first, 'detected'))->reason);
+        $notifier = $this->notifier();
+        $lapse = strtotime(self::FIRST) + 86400;
+
+        $this->now = $lapse - 1;
+        $detected = $service->begin(55, new Quote('25.00', 'USD'));
+        $this->assertSame('TA', $detected->addressIn);
+        $this->assertSame('detected', $this->page()->statusPayload($detected, $this->now)['status']);
+        $this->assertSame(0, $notifier->sweep($this->now));
+
+        $this->now = $lapse;
+        $this->assertSame('closed', $this->page()->statusPayload($detected, $this->now)['status']);
+        $this->assertSame(1, $notifier->sweep($this->now));
+        $this->assertSame('pending', $this->processor->process($this->pending($first, 'detected-again', 'another-tx'))->reason);
+        $this->assertSame(0, $notifier->sweep($this->now));
+        $this->assertSame([], $this->orders->customerNotes);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame([[55, CallbackProcessor::DETECTED_NOTE], [55, ExpiryNotifier::UNCONFIRMED_NOTE]], $this->orders->notes);
+
+        $this->assertSame('TB', $service->begin(55, new Quote('25.00', 'USD'))->addressIn);
+        $this->assertSame('paid', $this->processor->process($this->confirmed($first, 'confirmed-late', '25.000000'))->reason);
+        $this->assertSame([55], $this->orders->paidOrders);
+    }
+
+    public function testPendingCallbackCannotReopenAnExpiredAttemptOrCauseAnotherNote(): void
+    {
+        $first = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST)]))->begin(55, new Quote('25.00', 'USD'));
+        $this->now = strtotime(self::FIRST);
+        $notifier = $this->notifier();
+
+        $this->assertSame(1, $notifier->sweep($this->now));
+        $closed = $this->store->findByAddressIn('TA');
+        $this->assertSame('pending', $this->processor->process($this->pending($first, 'late-detection'))->reason);
+        $this->assertSame($closed, $this->store->findByAddressIn('TA'));
+        $this->assertSame(0, $notifier->sweep($this->now));
+        $this->assertSame('closed', $this->page()->statusPayload($closed, $this->now)['status']);
+        $this->assertCount(1, $this->orders->customerNotes);
+        $this->assertSame([], $this->orders->notes);
+    }
+
+    public function testRenewalRecordsTheLapsedTransferEvenIfTheSweepHasNotRun(): void
+    {
+        $service = $this->service(new InterleavingTransport([$this->answer('TA', self::FIRST), $this->answer('TB', self::THIRD)]));
+        $first = $service->begin(55, new Quote('25.00', 'USD'));
+        $this->processor->process($this->pending($first, 'detected'));
+
+        $this->now = strtotime(self::FIRST) + 86400;
+        $this->assertSame('TB', $service->begin(55, new Quote('25.00', 'USD'))->addressIn);
+        $this->assertSame($this->now, $this->store->findByAddressIn('TA')->expiryNotedAt);
+        $this->assertSame([[55, CallbackProcessor::DETECTED_NOTE], [55, ExpiryNotifier::UNCONFIRMED_NOTE]], $this->orders->notes);
     }
 
     public function testPayloadsShowTheAddressInsideTheWindowAndOnlyTheClosedTextWithTheOrderIdAfterIt(): void
@@ -218,11 +278,11 @@ final class ExpiryFlowTest extends TestCase
         $this->assertStringContainsString('hideDestination();', $close);
         $this->assertStringContainsString('button.disabled = false;', $close);
         $this->assertStringContainsString("if (data.status === 'closed') {\n      closeWindow(data.closed_text);", $template);
-        $this->assertStringContainsString("if (data.window_closed) {\n      hideDestination();", $template);
+        $this->assertStringContainsString("if (data.status === 'detected') {\n      hideDestination();\n      button.disabled = true;\n      button.classList.add('d-none');", $template);
         $this->assertStringContainsString("document.getElementById('suawave-address').textContent = '';", $template);
         $this->assertStringContainsString("document.getElementById('suawave-qr').innerHTML = '';", $template);
         $this->assertSame(1, substr_count($template, 'renderQr(data.qr_text)'));
-        $this->assertStringContainsString("if (data.address && !data.window_closed) {\n      document.getElementById('suawave-amount')", $template);
+        $this->assertStringContainsString("if (data.address) {\n      document.getElementById('suawave-amount')", $template);
     }
 
     public function testOneExpiryNotePerAttemptUnderTheOrderLockAndNoneOncePaid(): void
@@ -328,7 +388,8 @@ final class ExpiryFlowTest extends TestCase
             $ticker,
             'TPayout',
             self::ORIGIN . self::PATH,
-            fn (): int => $this->now
+            fn (): int => $this->now,
+            $this->notifier()
         );
     }
 
@@ -340,7 +401,11 @@ final class ExpiryFlowTest extends TestCase
 
     private function page(): PaymentPage
     {
-        return new PaymentPage(['text_pay_before' => 'Pay before %s.', 'text_closed' => 'Order %s closed on %s.'], new DateTimeZone('Europe/Istanbul'));
+        require dirname(__DIR__) . '/upload/extension/suawave/catalog/language/en-gb/payment/suawave.php';
+        return new PaymentPage([
+            'text_pay_before' => 'Pay before %s.',
+            'text_closed' => 'Order %s closed on %s.',
+        ] + $_, new DateTimeZone('Europe/Istanbul'));
     }
 
     private function answer(string $address, string $expiresAt): HttpResponse
@@ -356,9 +421,9 @@ final class ExpiryFlowTest extends TestCase
         return $this->signedGet($record, ['uuid' => $uuid, 'pending' => '0', 'value_coin' => $value]);
     }
 
-    private function pending(PaymentRecord $record, string $uuid): CallbackRequest
+    private function pending(PaymentRecord $record, string $uuid, string $txid = ''): CallbackRequest
     {
-        return $this->signedGet($record, ['uuid' => $uuid, 'pending' => '1']);
+        return $this->signedGet($record, ['uuid' => $uuid, 'pending' => '1', 'txid_in' => $txid]);
     }
 
     private function signedGet(PaymentRecord $record, array $event): CallbackRequest

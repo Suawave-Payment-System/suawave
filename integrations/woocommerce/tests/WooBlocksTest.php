@@ -49,11 +49,14 @@ final class WooBlocksTest extends TestCase
             'enabled' => 'yes',
             'wallet_tron' => 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
             'wallet_bsc' => '0x55d398326f99059fF775485246999027B3197955',
+            'wallet_eth' => '0x55d398326f99059fF775485246999027B3197955',
         ])->get_payment_method_data();
         self::assertSame([
-            ['value' => 'trc20/usdt', 'label' => 'USDT on TRON (TRC20)'],
-            ['value' => 'bep20/usdt', 'label' => 'USDT on BNB Smart Chain (BEP20)'],
-            ['value' => 'bep20/usdc', 'label' => 'USDC on BNB Smart Chain (BEP20)'],
+            ['value' => 'trc20/usdt', 'label' => 'USDT on TRON (TRC20) (about 1 minute, network fees vary by wallet)'],
+            ['value' => 'bep20/usdt', 'label' => 'USDT on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            ['value' => 'bep20/usdc', 'label' => 'USDC on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            ['value' => 'erc20/usdt', 'label' => 'USDT on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
+            ['value' => 'erc20/usdc', 'label' => 'USDC on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
         ], $data['coins']);
         self::assertSame(Config::DEFAULT_TITLE, $data['title']);
         self::assertSame(Config::DEFAULT_DESCRIPTION, $data['description']);

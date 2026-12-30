@@ -55,3 +55,52 @@ if (!function_exists('esc_url_raw')) {
         return str_ireplace(['%0d', '%0a'], '', $url);
     }
 }
+
+function do_action(string $name, ...$args): void
+{
+    $GLOBALS['suawave_test_actions'][] = [$name, $args];
+}
+
+function wp_salt(string $scheme): string
+{
+    return 'test-salt-' . $scheme;
+}
+
+function wp_enqueue_script(string $handle, string $src, array $deps, string $version, bool $footer): void
+{
+    $GLOBALS['suawave_test_scripts'][$handle] = $src;
+}
+
+function admin_url(string $path): string
+{
+    return 'https://shop.example/wp-admin/' . $path;
+}
+
+function add_query_arg(array $args, string $url): string
+{
+    return $url . '?' . http_build_query($args);
+}
+
+function esc_url(string $url): string
+{
+    return esc_attr($url);
+}
+
+function sanitize_key(string $value): string
+{
+    return (string) preg_replace('/[^a-z0-9_\-]/', '', strtolower($value));
+}
+
+function nocache_headers(): void
+{
+}
+
+function wp_send_json(array $body, int $status): void
+{
+    $GLOBALS['suawave_test_json'] = [$body, $status];
+}
+
+function wp_kses(string $html, array $allowedHtml, array $allowedProtocols = []): string
+{
+    return strip_tags($html, array_keys($allowedHtml));
+}

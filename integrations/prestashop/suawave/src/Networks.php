@@ -27,6 +27,12 @@ final class Networks
         ],
     ];
 
+
+    public static function name(string $ticker): string
+    {
+        return self::ALL[self::forTicker($ticker)]['name'] ?? $ticker;
+    }
+
     private const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
     public static function forTicker(string $ticker): ?string

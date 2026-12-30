@@ -30,6 +30,20 @@ final class InMemoryPaymentStore implements PaymentStore
         return $found;
     }
 
+    public function findCurrentPayment(int $orderId, ?int $now = null): ?PaymentRecord
+    {
+        $paid = $this->findPaidByOrderId($orderId);
+        if ($paid !== null) {
+            return $paid;
+        }
+        foreach (array_reverse($this->records) as $record) {
+            if ($record->orderId === $orderId && $record->isConfirming($now ?? time())) {
+                return $record;
+            }
+        }
+        return $this->findByOrderId($orderId);
+    }
+
     public function findPaidByOrderId(int $orderId): ?PaymentRecord
     {
         foreach ($this->records as $record) {

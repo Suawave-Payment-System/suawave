@@ -123,7 +123,7 @@ final class ScriptOrders implements OrderStore, Ledger, OrderLock
         return new OrderRecord($this->order['nonce'], $this->order['address'], $this->order['coin'], $this->order['amount']);
     }
 
-    public function recordPending(string $orderId, string $txidIn): void
+    public function recordPending(string $orderId, string $txidIn, OrderRecord $attempt): void
     {
         fwrite(STDOUT, "  pending callback accepted for $txidIn (order stays unpaid)\n");
     }

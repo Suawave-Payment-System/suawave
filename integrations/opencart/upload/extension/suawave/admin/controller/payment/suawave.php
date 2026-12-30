@@ -145,7 +145,7 @@ class Suawave extends \Opencart\System\Engine\Controller
         $store = $this->paymentStore();
         try {
             $this->ensureSchema();
-            $record = $orderId > 0 ? ($store->findPaidByOrderId($orderId) ?? $store->findByOrderId($orderId)) : null;
+            $record = $orderId > 0 ? $store->findCurrentPayment($orderId) : null;
         } catch (\Throwable $failure) {
             $this->log->write('suawave: ' . $failure->getMessage());
             $record = null;
@@ -164,8 +164,8 @@ class Suawave extends \Opencart\System\Engine\Controller
         $now = time();
         $state = match (true) {
             $record->status === PaymentRecord::PAID => 'paid',
+            $record->isConfirming($now) => 'detected',
             $record->status === PaymentRecord::SUPERSEDED => 'superseded',
-            $record->status === PaymentRecord::DETECTED => 'detected',
             $record->isClosed($now) => 'closed',
             default => 'waiting',
         };

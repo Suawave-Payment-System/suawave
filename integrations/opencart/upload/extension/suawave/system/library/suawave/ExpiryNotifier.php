@@ -8,6 +8,8 @@ use Closure;
 
 final class ExpiryNotifier
 {
+    public const UNCONFIRMED_NOTE = 'Suawave: transfer detected but never confirmed — check before shipping or cancelling.';
+
     private const SWEEP_LIMIT = 50;
 
     public function __construct(
@@ -28,13 +30,22 @@ final class ExpiryNotifier
                 return false;
             }
             $current = $this->store->findByOrderId($locked->orderId);
-            $this->store->save($locked->withExpiryNoted($now));
-            if ($current === null || $current->addressIn !== $locked->addressIn || $this->store->findPaidByOrderId($locked->orderId) !== null) {
-                return false;
-            }
-            $this->orders->addCustomerNote($locked->orderId, ($this->noteFor)($locked));
-            return true;
+            $noted = $current !== null && $current->addressIn === $locked->addressIn
+                && $this->store->findPaidByOrderId($locked->orderId) === null;
+            $this->store->save($noted ? $this->noteLocked($locked, $now) : $locked->withExpiryNoted($now));
+            return $noted;
         });
+    }
+
+    public function noteLocked(PaymentRecord $record, int $now): PaymentRecord
+    {
+        if ($record->hasUnconfirmedTransfer()) {
+            $this->orders->addNote($record->orderId, self::UNCONFIRMED_NOTE);
+            $record = $record->with($record->received, PaymentRecord::EXPIRED);
+        } else {
+            $this->orders->addCustomerNote($record->orderId, ($this->noteFor)($record));
+        }
+        return $record->withExpiryNoted($now);
     }
 
     public function sweep(int $now): int

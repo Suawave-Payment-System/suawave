@@ -73,6 +73,48 @@ final class InstructionsTemplateTest extends TestCase
         ], $this->infoLines());
     }
 
+    public function testLapsedConfirmationShowsTheClosedMessageAndAddsOneAdminNote(): void
+    {
+        $this->deadlineIn(-86401);
+        self::assertTrue($this->shop->confirm(AttemptHarness::OLD_NONCE, AttemptHarness::OLD_ADDRESS, 'detected', pending: '1')->isAcknowledged());
+
+        $html = $this->renderInstructions();
+        self::assertStringContainsString('Payment window closed', $html);
+        self::assertStringContainsString('Get a new payment address', $html);
+        self::assertStringNotContainsString('confirming on', $html);
+        $this->renderInstructions();
+        self::assertSame(1, $this->shop->notesContaining('transfer detected but never confirmed — check before shipping or cancelling'));
+    }
+
+    public function testVerifiedDetectionHidesPaymentDetailsUntilTheDepositIsConfirmed(): void
+    {
+        $this->deadlineIn(-1);
+        $nonce = (string) $this->shop->info(ExpectedPayment::NONCE);
+        $address = AttemptHarness::OLD_ADDRESS;
+        self::assertTrue($this->shop->confirm($nonce, $address, 'detected', '15.000000', '1', 'same-tx')->isAcknowledged());
+        self::assertTrue($this->shop->confirm($nonce, $address, 'detected-retry', '15.000000', '1', 'same-tx')->isAcknowledged());
+
+        $html = $this->renderInstructions();
+        self::assertSame('0', $this->shop->info(ExpectedPayment::RECEIVED));
+        self::assertSame(1, $this->shop->notesContaining('waiting for network confirmation'));
+        self::assertStringContainsString('confirming on TRON, usually about 1 minute', $html);
+        self::assertStringContainsString('payment-status', $html);
+        self::assertStringNotContainsString($address, $html);
+        self::assertStringNotContainsString(self::QR, $html);
+        self::assertStringNotContainsString('Get a new payment address', $html);
+        self::assertSame(['Payment' => 'Payment received — confirming on TRON, usually about 1 minute.'], $this->infoLines());
+
+        self::assertTrue($this->shop->confirm($nonce, $address, 'confirmed', '15.000000', '0', 'same-tx')->isAcknowledged());
+        self::assertTrue($this->shop->confirm($nonce, $address, 'confirmed', '15.000000', '0', 'same-tx')->isAcknowledged());
+        self::assertTrue($this->shop->confirm($nonce, $address, 'detected-late', '15.000000', '1', 'same-tx')->isAcknowledged());
+        self::assertSame('15.000000', $this->shop->info(ExpectedPayment::RECEIVED));
+        self::assertStringContainsString('Payment window closed', $this->renderInstructions());
+
+        self::assertTrue($this->shop->confirm($nonce, $address, 'confirmed-rest', '10.000000')->isAcknowledged());
+        self::assertSame('1', $this->shop->info(ExpectedPayment::PAID));
+        self::assertStringContainsString('No further transfer is needed', $this->renderInstructions());
+    }
+
     public function testPartlyPaidOrderShowsWhatIsStillToPayInThePaymentInformation(): void
     {
         $this->deadlineIn(3600);
@@ -319,7 +361,7 @@ final class InstructionsTemplateTest extends TestCase
     public function testOrderCommentsShowDepositsWithoutTrailingZeros(): void
     {
         self::assertTrue($this->shop->confirm(AttemptHarness::OLD_NONCE, AttemptHarness::OLD_ADDRESS, 'bsc-1', '25.000000000000000000')->isAcknowledged());
-        self::assertSame(1, $this->shop->notesContaining(' of 25.00 (event bsc-1)'));
+        self::assertSame(1, $this->shop->notesContaining(' of 25.00 on TRON (event bsc-1)'));
         self::assertSame(1, $this->shop->notesContaining('Received on that address in total: 25.00.'));
         self::assertSame(0, $this->shop->notesContaining('25.000000'));
     }

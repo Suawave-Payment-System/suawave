@@ -55,6 +55,8 @@ final class MemoryKeys implements PublicKeyProviderInterface
 final class MemoryLedger implements PaymentLedgerInterface
 {
     public array $applied = [];
+    public array $payouts = [];
+    public array $pending = [];
     public array $reconcileNotes = [];
     public bool $failNext = false;
     public ?ExpectedPayment $payment;
@@ -86,6 +88,11 @@ final class MemoryLedger implements PaymentLedgerInterface
         return $orderReference === Fixtures::ORDER ? $this->payment : null;
     }
 
+    public function recordPending(string $orderReference, string $nonce, string $depositTransaction, string $ticker): void
+    {
+        $this->pending[$depositTransaction] = $ticker;
+    }
+
     public function applyDeposit(
         string $orderReference,
         string $eventUuid,
@@ -94,9 +101,11 @@ final class MemoryLedger implements PaymentLedgerInterface
         string $newReceivedTotal,
         bool $fullyPaid,
         ?int $previousAttempt = null,
-        bool $quoteChanged = false
+        bool $quoteChanged = false,
+        string $payoutTransaction = ''
     ): void {
         $this->quoteChanges[] = $quoteChanged;
+        $this->payouts[] = $payoutTransaction;
         if ($this->failNext) {
             $this->failNext = false;
             throw new \RuntimeException('storage down');
@@ -426,6 +435,8 @@ final class CallbackProcessorTest extends TestCase
         $response = $this->processor->handle($this->post($body));
         self::assertTrue($response->isAcknowledged());
         self::assertSame([], $this->ledger->applied);
+        self::assertSame(['deposit-hash-1' => Fixtures::TICKER], $this->ledger->pending);
+        self::assertSame([], $this->events->log);
         self::assertFalse($this->ledger->payment->paid);
     }
 
@@ -445,6 +456,18 @@ final class CallbackProcessorTest extends TestCase
         self::assertTrue($this->ledger->payment->paid);
         self::assertSame('100.000000', $this->ledger->payment->receivedAmount);
         self::assertCount(2, $this->ledger->applied);
+    }
+
+    public function testPayoutTransactionReachesTheLedgerOnlyWhenTheCallbackCarriesIt(): void
+    {
+        self::assertTrue($this->processor->handle($this->post($this->confirmedBody([
+            'uuid' => 'event-a', 'txid_in' => 'tx-event-a', 'value_coin' => '60',
+        ])))->isAcknowledged());
+        self::assertTrue($this->processor->handle($this->post($this->confirmedBody([
+            'uuid' => 'event-b', 'txid_in' => 'tx-event-b', 'value_coin' => '40', 'txid_out' => 'tx-out-b',
+        ])))->isAcknowledged());
+        self::assertTrue($this->ledger->payment->paid);
+        self::assertSame(['', 'tx-out-b'], $this->ledger->payouts);
     }
 
     public function testDecimalSumsAreExact(): void
@@ -488,11 +511,11 @@ final class CallbackProcessorTest extends TestCase
         self::assertSame(['claim:first'], $this->events->log);
     }
 
-    public function testNothingIsLockedForPendingOrRejectedCallbacks(): void
+    public function testPendingLocksTheOrderAndRejectedCallbacksDoNot(): void
     {
         $this->processor->handle($this->post($this->confirmedBody(['pending' => '1'])));
         $this->processor->handle($this->post($this->confirmedBody(), '', true));
-        self::assertSame([], $this->transaction->log);
+        self::assertSame(['begin', 'lock:' . Fixtures::ORDER, 'commit'], $this->transaction->log);
     }
 
     public function testDepositsSumUntilPaidAndALaterDepositOnlyAddsTheReconcileNote(): void

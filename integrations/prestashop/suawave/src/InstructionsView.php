@@ -21,8 +21,9 @@ final class InstructionsView
         string $retryKey
     ): array {
         $paid = $record->status === PaymentRecord::PAID;
-        $closed = !$paid && !$record->isOpen($now);
-        $shown = !$paid && !$closed;
+        $detected = $record->isConfirming($now);
+        $closed = !$paid && !$detected && !$record->isOpen($now);
+        $shown = !$paid && !$detected && !$closed;
         $amount = Decimal::display($record->amount, Decimal::displayPlaces($record->ticker));
         $partial = Decimal::isPositive($record->received);
         $covered = $partial && Decimal::compare($record->received, $record->amount) >= 0;
@@ -47,7 +48,11 @@ final class InstructionsView
             'suawave_address' => $shown ? $record->addressIn : '',
             'suawave_minimum' => Decimal::display($record->minimum, Decimal::displayPlaces($record->ticker)),
             'suawave_paid' => $paid,
-            'suawave_detected' => $shown && $record->status === PaymentRecord::DETECTED,
+            'suawave_detected' => $detected,
+            'suawave_network' => Networks::name($record->ticker),
+            'suawave_eta' => '',
+            'suawave_poll_url' => '',
+            'suawave_revision' => $record->revision($now),
             'suawave_closed' => $closed,
             'suawave_deadline' => $deadline,
             'suawave_order_id' => (string) $orderId,

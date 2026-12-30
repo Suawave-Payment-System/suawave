@@ -27,6 +27,9 @@ final class InstructionsView
         if ($paid) {
             return $html . '<p>' . esc_html(__('Payment received. Thank you.', 'suawave-payments')) . '</p></section>';
         }
+        if (self::isConfirming($meta, $now)) {
+            return $html . '<p role="status">' . esc_html(Networks::confirmingMessage($meta['confirming_ticker'])) . '</p></section>';
+        }
         if (PaymentWindow::isClosed($expiresAt, $now)) {
             return $html . '<p>' . esc_html(sprintf(
                 /* translators: 1: Payment window closing date and time, 2: Order number. */
@@ -58,7 +61,7 @@ final class InstructionsView
         if ($forEmail) {
             return $html . '</section>';
         }
-        return $html . '<p>' . esc_html(__('This page does not update by itself. The order is marked paid once the gateway confirms your deposit.', 'suawave-payments')) . '</p></section>';
+        return $html . '<p>' . esc_html(__('The order is marked paid once the gateway confirms your deposit.', 'suawave-payments')) . '</p></section>';
     }
 
     public static function text(array $meta, bool $paid, int $now, \DateTimeZone $zone, string $orderNumber): string
@@ -75,6 +78,8 @@ final class InstructionsView
         $lines = [strtoupper(__('Suawave payment', 'suawave-payments'))];
         if ($paid) {
             $lines[] = __('Payment received. Thank you.', 'suawave-payments');
+        } elseif (self::isConfirming($meta, $now)) {
+            $lines[] = Networks::confirmingMessage($meta['confirming_ticker']);
         } elseif (PaymentWindow::isClosed($expiresAt, $now)) {
             $lines[] = sprintf(
                 /* translators: 1: Payment window closing date and time, 2: Order number. */
@@ -99,6 +104,18 @@ final class InstructionsView
             }
         }
         return implode("\n", $lines) . "\n\n";
+    }
+
+    public static function isClosed(array $meta, int $now): bool
+    {
+        return !self::isConfirming($meta, $now)
+            && PaymentWindow::isClosed(PaymentWindow::fromMeta($meta['expires_at'] ?? null), $now);
+    }
+
+    private static function isConfirming(array $meta, int $now): bool
+    {
+        return !empty($meta['confirming_ticker'])
+            && !PaymentWindow::confirmationLapsed(PaymentWindow::fromMeta($meta['expires_at'] ?? null), $now);
     }
 
     public static function shownAmount(array $meta): string

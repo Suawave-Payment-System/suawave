@@ -26,6 +26,10 @@ final class InfoLedger implements PaymentLedgerInterface
             : null;
     }
 
+    public function recordPending(string $orderReference, string $nonce, string $depositTransaction, string $ticker): void
+    {
+    }
+
     public function applyDeposit(
         string $orderReference,
         string $eventUuid,
@@ -34,7 +38,8 @@ final class InfoLedger implements PaymentLedgerInterface
         string $newReceivedTotal,
         bool $fullyPaid,
         ?int $previousAttempt = null,
-        bool $quoteChanged = false
+        bool $quoteChanged = false,
+        string $payoutTransaction = ''
     ): void {
         $this->info[ExpectedPayment::RECEIVED] = $newReceivedTotal;
         $this->info[ExpectedPayment::PAID] = $fullyPaid ? '1' : '0';

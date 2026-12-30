@@ -85,17 +85,29 @@ final class WooPayments
     public function closeFromSchedule($orderId): void
     {
         try {
-            $this->closeIfExpired((string) $orderId, time());
+            $now = time();
+            $this->closeIfExpired((string) $orderId, $now);
+            $order = $this->store->find((string) $orderId);
+            if ($order !== null && !$order->is_paid() && WooOrderStore::confirmingTicker($order, $now) !== '') {
+                $expiresAt = PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at'));
+                if ($expiresAt !== null && !PaymentWindow::confirmationLapsed($expiresAt, $now)) {
+                    wp_schedule_single_event($expiresAt + PaymentWindow::CONFIRMATION_GRACE, WooOrderStore::EXPIRY_HOOK, [(int) $orderId]);
+                }
+            }
         } catch (LockUnavailable) {
             wp_schedule_single_event(time() + 300, WooOrderStore::EXPIRY_HOOK, [(int) $orderId]);
         }
     }
 
-    public function html(\WC_Order $order, bool $withQr, int $now, \DateTimeZone $zone, bool $forEmail = false): string
+    public function html(\WC_Order $order, bool $withQr, int $now, \DateTimeZone $zone, bool $forEmail = false, bool $watch = false): string
     {
         [$meta, $paid] = $this->current($order, $now);
         $qr = $withQr ? fn (): ?string => $this->qrImage($order, $meta) : null;
-        return InstructionsView::html($meta, $paid, $now, $zone, (string) $order->get_order_number(), $qr, $forEmail);
+        $html = InstructionsView::html($meta, $paid, $now, $zone, (string) $order->get_order_number(), $qr, $forEmail);
+        if ($watch && !$paid && !InstructionsView::isClosed($meta, $now) && $html !== '') {
+            return PaymentStatus::watch($html, 'woo', (string) $order->get_id(), (string) $order->get_order_key(), self::revision($meta, $paid, $now));
+        }
+        return $html;
     }
 
     public function text(\WC_Order $order, int $now, \DateTimeZone $zone): string
@@ -112,11 +124,22 @@ final class WooPayments
         } catch (LockUnavailable) {
         }
         $fresh = $this->store->find($orderId) ?? $order;
-        $meta = [];
+        return [self::instructionMeta($fresh, $now), $fresh->is_paid()];
+    }
+
+    public static function instructionMeta(\WC_Order $order, int $now): array
+    {
+        $meta = ['confirming_ticker' => WooOrderStore::confirmingTicker($order, $now)];
         foreach (['address', 'amount', 'ticker', 'minimum', 'received', 'expires_at'] as $field) {
-            $meta[$field] = (string) $fresh->get_meta('_suawave_' . $field);
+            $meta[$field] = (string) $order->get_meta('_suawave_' . $field);
         }
-        return [$meta, $fresh->is_paid()];
+        return $meta;
+    }
+
+    public static function revision(array $meta, bool $paid, int $now): string
+    {
+        $closed = InstructionsView::isClosed($meta, $now);
+        return PaymentStatus::revision([$meta, $paid, $closed]);
     }
 
     private function qrImage(\WC_Order $order, array $meta): ?string

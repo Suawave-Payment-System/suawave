@@ -87,14 +87,14 @@ final class PaymentWindowTest extends TestCase
         $this->assertSame(0, $qrCalls);
     }
 
-    public function testEmailRenderingOmitsThePageRefreshSentence(): void
+    public function testEmailRenderingOmitsThePageStatusExplanation(): void
     {
         $meta = ['address' => 'TAddress', 'amount' => '25.00', 'ticker' => 'trc20/usdt', 'minimum' => '10', 'received' => '0'];
         $zone = new \DateTimeZone('UTC');
         $page = InstructionsView::html($meta, false, 1, $zone, '1001', null);
         $email = InstructionsView::html($meta, false, 1, $zone, '1001', null, true);
-        $this->assertStringContainsString('does not update by itself', $page);
-        $this->assertStringNotContainsString('does not update by itself', $email);
+        $this->assertStringContainsString('The order is marked paid once the gateway confirms your deposit.', $page);
+        $this->assertStringNotContainsString('The order is marked paid once the gateway confirms your deposit.', $email);
         $this->assertStringContainsString('TAddress', $email);
     }
 }

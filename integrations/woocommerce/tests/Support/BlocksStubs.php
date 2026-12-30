@@ -38,6 +38,17 @@ namespace {
     $GLOBALS['suawave_test_options'] = [];
     $GLOBALS['suawave_test_scripts'] = [];
 
+    if (!function_exists('add_option')) {
+        function add_option(string $name, $value, string $deprecated = '', string $autoload = 'yes'): bool
+        {
+            if (array_key_exists($name, $GLOBALS['suawave_test_options'] ?? [])) {
+                return false;
+            }
+            $GLOBALS['suawave_test_options'][$name] = $value;
+            return true;
+        }
+    }
+
     if (!function_exists('get_option')) {
         function get_option(string $name, $default = false)
         {

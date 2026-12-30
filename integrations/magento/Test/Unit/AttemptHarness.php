@@ -209,7 +209,9 @@ final class AttemptHarness
 
     public function expiryNote(): callable
     {
-        return fn (int $expiresAt): string => 'window closed ' . gmdate('c', $expiresAt);
+        return fn (int $expiresAt, bool $unconfirmed): string => $unconfirmed
+            ? 'transfer detected but never confirmed — check before shipping or cancelling'
+            : 'window closed ' . gmdate('c', $expiresAt);
     }
 
     public function renew(int $now, ?callable $open = null): string
@@ -217,15 +219,15 @@ final class AttemptHarness
         return $this->attempts->renew($this->order->incrementId, $open ?? $this->opener(), $now, $this->expiryNote());
     }
 
-    public function confirm(string $nonce, string $address, string $uuid, string $amount = '25.000000'): CallbackResponse
+    public function confirm(string $nonce, string $address, string $uuid, string $amount = '25.000000', string $pending = '0', ?string $txid = null): CallbackResponse
     {
         $url = 'https://shop.example/suawave/callback/index?order=' . $this->order->incrementId . '&nonce=' . $nonce;
         $body = (string) json_encode([
             'uuid' => $uuid,
             'address_in' => $address,
-            'txid_in' => 'tx-' . $uuid,
+            'txid_in' => $txid ?? 'tx-' . $uuid,
             'coin' => 'trc20_usdt',
-            'pending' => '0',
+            'pending' => $pending,
             'value_coin' => $amount,
         ]);
         return $this->processor->handle(new CallbackRequest('POST', $url, $body, 'application/json', self::$pair->sign($body)));

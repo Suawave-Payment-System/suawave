@@ -81,7 +81,11 @@ $ledger = new class ($reference, $nonce, $created['address_in'], $ticker, $expec
         return $orderReference === $this->payment->orderReference ? $this->payment : null;
     }
 
-    public function applyDeposit(string $orderReference, string $eventUuid, string $depositTransaction, string $depositAmount, string $newReceivedTotal, bool $fullyPaid, ?int $previousAttempt = null, bool $quoteChanged = false): void
+    public function recordPending(string $orderReference, string $nonce, string $depositTransaction, string $ticker): void
+    {
+    }
+
+    public function applyDeposit(string $orderReference, string $eventUuid, string $depositTransaction, string $depositAmount, string $newReceivedTotal, bool $fullyPaid, ?int $previousAttempt = null, bool $quoteChanged = false, string $payoutTransaction = ''): void
     {
         $this->applied++;
         $this->payment = new ExpectedPayment(

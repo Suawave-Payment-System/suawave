@@ -17,7 +17,7 @@ final class AdminOrderView
         $places = Decimal::displayPlaces($record->ticker);
         $symbol = Networks::symbol($record->ticker);
         return [
-            'suawave_state' => $paid ? 'paid' : ($waiting ? ($record->status === PaymentRecord::DETECTED ? 'detected' : 'waiting') : 'closed'),
+            'suawave_state' => $paid ? 'paid' : ($record->isConfirming($now) ? 'detected' : ($waiting ? 'waiting' : 'closed')),
             'suawave_coin' => Networks::coinLabel($record->ticker),
             'suawave_amount' => Decimal::display(Decimal::add($record->amount, '0.00'), $places) . ' ' . $symbol,
             'suawave_received' => Decimal::display(Decimal::add($record->received, '0.00'), $places) . ' ' . $symbol,

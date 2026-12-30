@@ -12,20 +12,21 @@ final class CheckoutService
         private readonly string $ticker,
         private readonly string $payoutAddress,
         private readonly string $callbackBaseUrl,
-        private $clock = null
+        private $clock = null,
+        private readonly ?ExpiryNotifier $expiry = null
     ) {
     }
 
     public function begin(int $orderId, Quote $quote, ?callable $underLock = null): PaymentRecord
     {
-        $existing = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
+        $existing = $this->store->findCurrentPayment($orderId, $this->now());
         $this->refuseAnotherCoin($existing);
         if (!$this->needsNewAttempt($existing, $quote)) {
             if ($underLock === null) {
                 return $existing;
             }
             $kept = $this->store->withOrderLock($orderId, function () use ($orderId, $quote, $underLock): ?PaymentRecord {
-                $current = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
+                $current = $this->store->findCurrentPayment($orderId, $this->now());
                 if ($this->needsNewAttempt($current, $quote)) {
                     return null;
                 }
@@ -61,7 +62,7 @@ final class CheckoutService
             ShopUrl::origin($this->callbackBaseUrl)
         );
         return $this->store->withOrderLock($orderId, function () use ($orderId, $quote, $record, $underLock): PaymentRecord {
-            $current = $this->store->findPaidByOrderId($orderId) ?? $this->store->findByOrderId($orderId);
+            $current = $this->store->findCurrentPayment($orderId, $this->now());
             if (!$this->needsNewAttempt($current, $quote)) {
                 if ($underLock !== null) {
                     $underLock($current, false);
@@ -72,6 +73,10 @@ final class CheckoutService
             if ($current !== null) {
                 $locked = $this->store->lockByAddressIn($current->addressIn);
                 if ($locked !== null && $locked->status !== PaymentRecord::PAID) {
+                    $now = $this->now();
+                    if ($this->expiry !== null && $locked->hasUnconfirmedTransfer() && $locked->isOverdue($now)) {
+                        $locked = $this->expiry->noteLocked($locked, $now);
+                    }
                     $this->store->save($locked->with($locked->received, PaymentRecord::SUPERSEDED));
                 }
             }
@@ -105,13 +110,13 @@ final class CheckoutService
         if ($current === null) {
             return true;
         }
-        if ($current->status === PaymentRecord::PAID) {
+        if ($current->status === PaymentRecord::PAID || $current->isConfirming($this->now())) {
             return false;
         }
         if ($current->status === PaymentRecord::SUPERSEDED || !self::quotes($current, $quote) || $current->ticker !== $this->ticker) {
             return true;
         }
-        return $current->status !== PaymentRecord::DETECTED && $current->isClosed($this->now());
+        return $current->isClosed($this->now());
     }
 
     private function now(): int

@@ -70,13 +70,29 @@ final class CallbackProcessorTest extends TestCase
         $this->assertSame('105.000000', $this->store->findByAddressIn(self::ADDRESS)->received);
     }
 
-    public function testPendingCallbackNeverMarksPaid(): void
+    public function testPendingCallbackNotesReceiptAndOnlyConfirmationAddsCredit(): void
     {
-        $outcome = $this->processor->process($this->signedGet($this->pending('uuid-p')));
+        $pending = $this->signedGet($this->pending('uuid-p') . '&txid_in=same-tx&value_coin=60.000000');
+        $confirmed = $this->signedGet($this->confirmed('uuid-c', '60.000000') . '&txid_in=same-tx');
 
-        $this->assertSame('pending', $outcome->reason);
+        $this->assertSame('pending', $this->processor->process($pending)->reason);
+        $this->assertSame('duplicate', $this->processor->process($pending)->reason);
+        $record = $this->store->findByAddressIn(self::ADDRESS);
+        $this->assertSame(PaymentRecord::DETECTED, $record->status);
+        $this->assertSame('0', $record->received);
+        $this->assertSame([[2001, CallbackProcessor::DETECTED_NOTE]], $this->orders->notes);
         $this->assertSame([], $this->orders->paidOrders);
-        $this->assertSame(PaymentRecord::DETECTED, $this->store->findByAddressIn(self::ADDRESS)->status);
+
+        $this->assertSame('underpaid', $this->processor->process($confirmed)->reason);
+        $this->assertSame('duplicate', $this->processor->process($confirmed)->reason);
+        $this->assertSame('pending', $this->processor->process($this->signedGet($this->pending('uuid-late') . '&txid_in=same-tx'))->reason);
+        $record = $this->store->findByAddressIn(self::ADDRESS);
+        $this->assertSame(PaymentRecord::AWAITING, $record->status);
+        $this->assertSame('60.000000', $record->received);
+        $this->assertSame([], $this->orders->paidOrders);
+
+        $this->assertSame('paid', $this->processor->process($this->signedGet($this->confirmed('uuid-rest', '40.000000') . '&txid_in=another-tx'))->reason);
+        $this->assertSame([2001], $this->orders->paidOrders);
     }
 
     public function testPendingAfterConfirmedKeepsPaid(): void
@@ -129,7 +145,28 @@ final class CallbackProcessorTest extends TestCase
         $this->processor->process($this->signedGet($this->confirmed('uuid-2', '60.000000000000000000')));
 
         $this->assertSame('Suawave partial deposit confirmed on ' . self::ADDRESS . ': received 40.00 TRC20/USDT, total received 40.00 of 100.00, outstanding 60.00.', $this->orders->notes[0][1]);
-        $this->assertSame(['Suawave payment confirmed, received 100.00 of 100.00 to ' . self::ADDRESS], $this->orders->paidComments);
+        $this->assertSame(['Suawave payment confirmed on TRON, received 100.00 of 100.00 to ' . self::ADDRESS . '. Payout to your wallet follows.'], $this->orders->paidComments);
+    }
+
+    public function testPaidNoteWithoutPayoutTransactionSaysThePayoutFollows(): void
+    {
+        $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_in=tx-final'));
+
+        $this->assertSame(['Suawave payment confirmed on TRON, received 100.00 of 100.00 to ' . self::ADDRESS . ', transaction tx-final. Payout to your wallet follows.'], $this->orders->paidComments);
+    }
+
+    public function testPaidNoteWithPayoutTransactionNamesIt(): void
+    {
+        $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_in=tx-in&txid_out=tx-out'));
+
+        $this->assertSame(['Suawave payment confirmed on TRON, received 100.00 of 100.00 to ' . self::ADDRESS . ', transaction tx-in. Paid out to your wallet, transaction tx-out.'], $this->orders->paidComments);
+    }
+
+    public function testPaidNoteLeavesOutAMalformedPayoutTransaction(): void
+    {
+        $this->processor->process($this->signedGet($this->confirmed('uuid-1', '100.000000') . '&txid_out=' . rawurlencode('<b>x</b>')));
+
+        $this->assertSame(['Suawave payment confirmed on TRON, received 100.00 of 100.00 to ' . self::ADDRESS . '. Payout to your wallet follows.'], $this->orders->paidComments);
     }
 
     public function testPartialDepositMessageSkipsAnUnusableTransactionId(): void
@@ -441,6 +478,22 @@ final class CallbackProcessorTest extends TestCase
         $this->assertSame(503, $outcome->httpStatus);
         $this->assertSame([], $this->orders->paidOrders);
         $this->assertSame([], $this->store->events);
+    }
+
+    public function testPendingCallbackBeforeTheOrderExistsIsAcknowledgedWithoutChangingTheAttempt(): void
+    {
+        $record = new PaymentRecord(1003, 0, self::NONCE, 'trc20/usdt', 'TNoOrder', self::PAYOUT, '5.00', '1', '0', PaymentRecord::AWAITING);
+        $this->store->save($record);
+        $query = http_build_query([
+            'cart' => '1003', 'nonce' => self::NONCE, 'uuid' => 'uuid-n',
+            'address_in' => 'TNoOrder', 'address_out' => self::PAYOUT, 'coin' => 'trc20_usdt', 'pending' => '1',
+        ]);
+
+        $outcome = $this->processor->process($this->signedGet($query));
+        $this->assertSame(200, $outcome->httpStatus);
+        $this->assertSame($record, $this->store->findByAddressIn('TNoOrder'));
+        $this->assertSame([], $this->store->events);
+        $this->assertSame([], $this->orders->notes);
     }
 
     public function testConfirmedCallbackBeforeTheOrderExistsIsRetriedLater(): void

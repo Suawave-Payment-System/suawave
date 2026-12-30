@@ -71,12 +71,14 @@ final class CatalogModelTest extends TestCase
 
     public function testManyCoinsShowOneOptionPerCoin(): void
     {
-        $method = $this->methods(['payment_suawave_wallet_tron' => self::TRON, 'payment_suawave_wallet_bsc' => self::EVM]);
+        $method = $this->methods(['payment_suawave_wallet_tron' => self::TRON, 'payment_suawave_wallet_eth' => self::EVM, 'payment_suawave_wallet_bsc' => self::EVM]);
 
         $this->assertSame([
-            'trc20_usdt' => ['code' => 'suawave.trc20_usdt', 'name' => 'USDT on TRON (TRC20)'],
-            'bep20_usdt' => ['code' => 'suawave.bep20_usdt', 'name' => 'USDT on BNB Smart Chain (BEP20)'],
-            'bep20_usdc' => ['code' => 'suawave.bep20_usdc', 'name' => 'USDC on BNB Smart Chain (BEP20)'],
+            'trc20_usdt' => ['code' => 'suawave.trc20_usdt', 'name' => 'USDT on TRON (TRC20) (about 1 minute, network fees vary by wallet)'],
+            'bep20_usdt' => ['code' => 'suawave.bep20_usdt', 'name' => 'USDT on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            'bep20_usdc' => ['code' => 'suawave.bep20_usdc', 'name' => 'USDC on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            'erc20_usdt' => ['code' => 'suawave.erc20_usdt', 'name' => 'USDT on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
+            'erc20_usdc' => ['code' => 'suawave.erc20_usdc', 'name' => 'USDC on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
         ], $method['option']);
     }
 
@@ -108,10 +110,10 @@ final class CatalogModelTest extends TestCase
         $methods = $this->methods(['payment_suawave_wallet_tron' => self::TRON], $db);
 
         $this->assertNotSame([], $methods);
-        $this->assertContains('INSERT INTO `oc_setting` SET `store_id` = 0, `code` = "payment_suawave", `key` = "payment_suawave_schema", `value` = "2", `serialized` = 0', $db->queries);
+        $this->assertContains('INSERT INTO `oc_setting` SET `store_id` = 0, `code` = "payment_suawave", `key` = "payment_suawave_schema", `value` = "3", `serialized` = 0', $db->queries);
 
         $current = new FakeDb();
-        $this->methods(['payment_suawave_wallet_tron' => self::TRON, 'payment_suawave_schema' => '2'], $current);
+        $this->methods(['payment_suawave_wallet_tron' => self::TRON, 'payment_suawave_schema' => \Suawave\Schema::VERSION], $current);
         $this->assertSame([], $current->queries);
     }
 
@@ -132,6 +134,8 @@ final class CatalogModelTest extends TestCase
         $registry = new Registry();
         $registry->set('config', new Config($config + ['payment_suawave_status' => '1', 'config_url' => 'https://shop.example/']));
         $registry->set('load', new Loader($registry, []));
+        require dirname(__DIR__) . '/upload/extension/suawave/catalog/language/en-gb/payment/suawave.php';
+        $registry->set('language', new \Suawave\Tests\Support\Language($_));
         $registry->set('log', new Log());
         $registry->set('db', $db ?? new FakeDb());
         return (new TestableCatalogModel($registry))->getMethods();

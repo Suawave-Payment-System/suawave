@@ -25,6 +25,22 @@ final class OpenCartPaymentStore implements PaymentStore
         return $result->num_rows > 0 ? self::toRecord($result->row) : null;
     }
 
+    public function findCurrentPayment(int $orderId, ?int $now = null): ?PaymentRecord
+    {
+        $result = $this->db->query(
+            'SELECT * FROM `' . $this->prefix . 'suawave_payment` WHERE `order_id` = ' . $orderId . ' ORDER BY `status` = "paid" DESC, `payment_id` DESC'
+        );
+        $latest = null;
+        foreach ($result->rows as $row) {
+            $record = self::toRecord($row);
+            if ($record->status === PaymentRecord::PAID || $record->isConfirming($now ?? time())) {
+                return $record;
+            }
+            $latest ??= $record;
+        }
+        return $latest;
+    }
+
     public function findPaidByOrderId(int $orderId): ?PaymentRecord
     {
         $result = $this->db->query(
@@ -54,8 +70,10 @@ final class OpenCartPaymentStore implements PaymentStore
     public function findOverdue(int $now): ?PaymentRecord
     {
         $result = $this->db->query(
-            'SELECT * FROM `' . $this->prefix . 'suawave_payment` WHERE `status` IN ("' . PaymentRecord::AWAITING . '", "' . PaymentRecord::EXPIRED . '") '
-            . 'AND `order_id` > 0 AND `expiry_noted_at` IS NULL AND `expires_at` IS NOT NULL AND `expires_at` <= ' . $now . ' ORDER BY `payment_id` ASC LIMIT 1'
+            'SELECT * FROM `' . $this->prefix . 'suawave_payment` WHERE ((`status` IN ("' . PaymentRecord::AWAITING . '", "' . PaymentRecord::EXPIRED . '")'
+            . ' OR (`status` = "' . PaymentRecord::DETECTED . '" AND `deposit_states` IS NULL AND `received` > 0)) AND `expires_at` <= ' . $now
+            . ' OR `status` = "' . PaymentRecord::DETECTED . '" AND `expires_at` <= ' . ($now - PaymentWindow::CONFIRMATION_GRACE) . ')'
+            . ' AND `order_id` > 0 AND `expiry_noted_at` IS NULL ORDER BY `payment_id` ASC LIMIT 1'
         );
         return $result->num_rows > 0 ? self::toRecord($result->row) : null;
     }
@@ -77,9 +95,10 @@ final class OpenCartPaymentStore implements PaymentStore
             . '`expiry_noted_at` = ' . self::nullableInt($record->expiryNotedAt) . ', '
             . '`quote` = "' . $this->db->escape($record->quote) . '", '
             . '`callback_origin` = "' . $this->db->escape($record->callbackOrigin) . '", '
+            . '`deposit_states` = "' . $this->db->escape(json_encode($record->depositStates, JSON_THROW_ON_ERROR)) . '", '
             . '`date_added` = NOW() '
             . 'ON DUPLICATE KEY UPDATE '
-            . '`received` = VALUES(`received`), `status` = VALUES(`status`), `expiry_noted_at` = VALUES(`expiry_noted_at`)'
+            . '`received` = VALUES(`received`), `status` = VALUES(`status`), `expiry_noted_at` = VALUES(`expiry_noted_at`), `deposit_states` = VALUES(`deposit_states`)'
         );
     }
 
@@ -142,11 +161,14 @@ final class OpenCartPaymentStore implements PaymentStore
             (string) $row['amount'],
             (string) $row['minimum'],
             (string) $row['received'],
-            (string) $row['status'],
+            ($row['status'] === PaymentRecord::DETECTED && !isset($row['deposit_states']) && Decimal::isPositive((string) $row['received']))
+                ? PaymentRecord::AWAITING
+                : (string) $row['status'],
             self::nullableColumn($row, 'expires_at'),
             self::nullableColumn($row, 'expiry_noted_at'),
             (string) ($row['quote'] ?? ''),
-            (string) ($row['callback_origin'] ?? '')
+            (string) ($row['callback_origin'] ?? ''),
+            (array) json_decode((string) ($row['deposit_states'] ?? ''), true)
         );
     }
 }

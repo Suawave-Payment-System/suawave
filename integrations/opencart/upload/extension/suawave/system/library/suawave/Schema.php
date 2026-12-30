@@ -6,10 +6,11 @@ namespace Suawave;
 
 final class Schema
 {
-    public const VERSION = '2';
+    public const VERSION = '3';
     public const MARKER = 'payment_suawave_schema';
 
     private const PAYMENT_COLUMNS = [
+        'deposit_states' => 'MEDIUMTEXT NULL',
         'expires_at' => 'INT UNSIGNED NULL DEFAULT NULL',
         'expiry_noted_at' => 'INT UNSIGNED NULL DEFAULT NULL',
         'quote' => 'VARCHAR(64) NOT NULL DEFAULT ""',
@@ -44,6 +45,7 @@ final class Schema
             . '`expiry_noted_at` INT UNSIGNED NULL DEFAULT NULL, '
             . '`quote` VARCHAR(64) NOT NULL DEFAULT "", '
             . '`callback_origin` VARCHAR(255) NOT NULL DEFAULT "", '
+            . '`deposit_states` MEDIUMTEXT NULL, '
             . '`date_added` DATETIME NOT NULL, '
             . 'PRIMARY KEY (`payment_id`), '
             . 'UNIQUE KEY `address_in` (`address_in`), '

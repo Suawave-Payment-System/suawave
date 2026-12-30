@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Suawave\Payment\Model\Ui;
 
 use Suawave\Payment\Model\Config;
+use Suawave\Payment\Core\Networks;
 use Magento\Checkout\Model\ConfigProviderInterface;
 use Magento\Framework\View\Asset\Repository;
 use Magento\Store\Model\StoreManagerInterface;
@@ -25,7 +26,7 @@ class ConfigProvider implements ConfigProviderInterface
         $storeId = (int) $this->storeManager->getStore()->getId();
         $coins = [];
         foreach ($this->config->coins($storeId) as $ticker => $label) {
-            $coins[] = ['value' => $ticker, 'label' => $label];
+            $coins[] = ['value' => $ticker, 'label' => Networks::checkoutLabel($ticker, $label)];
         }
         return [
             'payment' => [

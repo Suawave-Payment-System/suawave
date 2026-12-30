@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 use Suawave\AdminOrderBox;
+use Suawave\Tests\Support\FakeDb;
+use Suawave\Tests\Support\FakeWoo;
+use Suawave\WooOrderStore;
 
 final class AdminOrderBoxTest extends TestCase
 {
@@ -38,6 +41,39 @@ final class AdminOrderBoxTest extends TestCase
         self::assertStringNotContainsString('Amount to pay', $paid);
         $closed = AdminOrderBox::html(self::META, false, false, 1900000000, new DateTimeZone('UTC'));
         self::assertStringContainsString('Payment window closed', str_replace('<wbr>', '', $closed));
+    }
+
+    public function testAdminOpeningALegacyOrderRecordsTheMissedConfirmationLapse(): void
+    {
+        $db = new FakeDb();
+        FakeWoo::reset($db);
+        $nonce = 'legacy-attempt';
+        FakeWoo::seed(55, 'on-hold', [
+            '_suawave_nonce' => $nonce,
+            '_suawave_address' => self::META['address'],
+            '_suawave_amount' => self::META['amount'],
+            '_suawave_ticker' => self::META['ticker'],
+            '_suawave_received' => '0',
+            '_suawave_expires_at' => (string) (time() - 86401),
+            WooOrderStore::DETECTED => $nonce,
+            WooOrderStore::EXPIRY_NOTED => $nonce,
+        ]);
+        $previousDb = $GLOBALS['wpdb'] ?? null;
+        $GLOBALS['wpdb'] = $db;
+        ob_start();
+        try {
+            AdminOrderBox::render(FakeWoo::order(55));
+            AdminOrderBox::render(FakeWoo::order(55));
+            $html = (string) ob_get_contents();
+        } finally {
+            ob_end_clean();
+            $GLOBALS['wpdb'] = $previousDb;
+        }
+
+        $order = FakeWoo::order(55);
+        self::assertStringContainsString('Payment window closed', $html);
+        self::assertSame('pending', $order->status);
+        self::assertCount(1, array_filter($order->notes, static fn (string $note): bool => str_contains($note, 'transfer detected but never confirmed')));
     }
 
     public function testOrderWithoutAnAttemptSaysSo(): void

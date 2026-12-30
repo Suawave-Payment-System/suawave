@@ -14,6 +14,17 @@ if ($details === null) {
 </div>
     <?php return;
 endif; ?>
+<?php if (!empty($details['poll'])): ?>
+<script type="text/x-magento-init">
+<?= json_encode(['*' => ['Suawave_Payment/js/payment-status' => $details['poll']]], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
+</script>
+<?php endif; ?>
+<?php if ($details['state'] === 'confirming'): ?>
+<div class="suawave-instructions">
+    <p role="status"><?= $escaper->escapeHtml(\Suawave\Payment\Core\Networks::confirmingMessage($details['ticker'], '__')) ?></p>
+</div>
+    <?php return;
+endif; ?>
 <?php if ($details['state'] === 'closed'): ?>
 <div class="suawave-instructions suawave-instructions-closed">
     <h2><?= $escaper->escapeHtml(__('Payment window closed')) ?></h2>

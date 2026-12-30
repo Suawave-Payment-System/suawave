@@ -4,7 +4,7 @@ Tags: crypto payment gateway, usdt, usdc, trc20, woocommerce
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.3
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,7 +21,7 @@ Everything else is automatic: the plugin talks to the Suawave API, builds the ca
 1. The customer chooses the crypto payment method at checkout and places the order.
 2. The thank-you page shows the exact amount, the deposit address, the network and a QR code. The order email repeats the amount and the address.
 3. The customer sends the payment from any wallet or exchange that supports the network.
-4. Once the network confirms the deposit, Suawave forwards it to your wallet, minus fees, and sends your shop a signed callback. The plugin checks the signature and marks the order paid.
+4. Once the network confirms the deposit, Suawave sends your shop a signed callback. The plugin checks the signature and marks the order paid. Suawave then forwards the payment to your wallet, minus fees.
 
 = Supported tokens and networks =
 
@@ -136,6 +136,11 @@ The callback is a signed server-to-server request from the API, not a form of a 
 
 == Changelog ==
 
+= 1.1.2 =
+* The order page updates when Suawave detects a payment and hides transfer instructions while the network confirms it. Plain WordPress invoices can display the same state.
+* Checkout shows estimated confirmation times and network fee hints, with TRON and BNB Smart Chain ahead of Ethereum.
+* Suawave marks the order paid as soon as the deposit is final and forwards the payment to your wallet after that. The order note names the network and the deposit transaction, says that the payout follows, and shows the payout transaction only when Suawave already sent it.
+
 = 1.1.1 =
 * A 0x wallet address in mixed upper and lower case must carry a valid EIP-55 checksum, the same check the gateway applies; a saved address that fails it is reported on the settings page.
 * An order whose total or currency changed after its payment was quoted is no longer marked paid by a deposit for the old quote: the deposit is recorded, the order stays on hold with a note, and paying again quotes the current total.
@@ -159,6 +164,9 @@ The callback is a signed server-to-server request from the API, not a form of a 
 * First release.
 
 == Upgrade Notice ==
+
+= 1.1.2 =
+Shoppers see when a transfer is received, and available networks show estimated confirmation times and fee hints.
 
 = 1.1.1 =
 Mixed-case wallet addresses are checked with EIP-55, an order changed after its payment quote is no longer marked paid by the old quote, and waiting orders keep their callback address.

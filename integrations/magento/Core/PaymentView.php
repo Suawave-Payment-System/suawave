@@ -9,13 +9,22 @@ class PaymentView
     public const PAID = 'paid';
     public const CLOSED = 'closed';
     public const OPEN = 'open';
+    public const CONFIRMING = 'confirming';
 
     public static function state(ExpectedPayment $payment, int $now): string
     {
         if ($payment->paid) {
             return self::PAID;
         }
+        if ($payment->confirmingTickerAt($now) !== '') {
+            return self::CONFIRMING;
+        }
         return PaymentWindow::isClosed($payment->expiresAt, $now) ? self::CLOSED : self::OPEN;
+    }
+
+    public static function revision(ExpectedPayment $payment, int $now): string
+    {
+        return hash('sha256', serialize([self::state($payment, $now), $payment->nonce, $payment->receivedAmount, $payment->confirmingTickerAt($now)]));
     }
 
     public static function details(
@@ -27,6 +36,9 @@ class PaymentView
     ): array {
         $state = self::state($payment, $now);
         $formatted = $payment->expiresAt === null ? '' : (string) $deadline($payment->expiresAt);
+        if ($state === self::CONFIRMING) {
+            return ['state' => $state, 'ticker' => $payment->confirmingTickerAt($now)];
+        }
         if ($state !== self::OPEN) {
             return ['state' => $state, 'order_id' => $orderId, 'deadline' => $formatted];
         }
@@ -67,6 +79,9 @@ class PaymentView
         callable $translate
     ): array {
         $state = self::state($payment, $now);
+        if ($state === self::CONFIRMING) {
+            return [(string) $translate('Payment') => Networks::confirmingMessage($payment->confirmingTickerAt($now), $translate)];
+        }
         if ($state === self::PAID) {
             return [(string) $translate('Payment') => (string) $translate('Received')];
         }

@@ -37,6 +37,7 @@ final class Invoices
             'ticker' => $ticker,
             'amount' => $amount,
             'minimum' => $created['minimum'],
+            'expires_at' => $created['expires_at'] === null ? '' : (string) $created['expires_at'],
             'received' => '0',
             'paid' => false,
             'callback_origin' => Config::trustedOrigin(),
@@ -45,6 +46,36 @@ final class Invoices
         $invoice['qr_code'] = Config::client()->qrCode($ticker, $created['address_in'], $amount);
         unset($invoice['nonce']);
         return $invoice;
+    }
+
+    public static function instructions(string $reference): string
+    {
+        $invoice = WpInvoiceStore::read($reference);
+        if ($invoice === null) {
+            return '';
+        }
+        $now = time();
+        $meta = self::instructionMeta($invoice);
+        $qr = static fn (): ?string => Config::client()->qrCode($invoice['ticker'], $invoice['address_in'], InstructionsView::shownAmount($meta));
+        $html = InstructionsView::html($meta, $invoice['paid'], $now, wp_timezone(), $reference, $qr);
+        if ($invoice['paid'] || InstructionsView::isClosed($meta, $now)) {
+            return $html;
+        }
+        return PaymentStatus::watch($html, 'wp', $reference, $invoice['nonce'], self::revision($invoice, $now));
+    }
+
+    public static function revision(array $invoice, int $now): string
+    {
+        $meta = self::instructionMeta($invoice);
+        return PaymentStatus::revision([$invoice['paid'], $invoice['received'], $meta['confirming_ticker'], InstructionsView::isClosed($meta, $now)]);
+    }
+
+    private static function instructionMeta(array $invoice): array
+    {
+        return [
+            'address' => $invoice['address_in'],
+            'confirming_ticker' => WpInvoiceStore::pendingDeposits($invoice) === [] ? '' : $invoice['ticker'],
+        ] + $invoice;
     }
 
     public static function isPaid(string $reference): bool

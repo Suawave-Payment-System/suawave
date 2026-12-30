@@ -97,6 +97,22 @@ final class CallbackFlowTest extends TestCase
         $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
     }
 
+    public function testPaidAtDepositFinalityWithoutPayoutTransactionMarksOrderPaid(): void
+    {
+        $partial = $this->confirmedFields('77777777-aaaa-bbbb-cccc-000000000071', 'tx71', '60.000000');
+        unset($partial['txid_out']);
+        $this->assertSame(200, $this->deliverGet($partial)->status);
+        $this->assertSame([], $this->orders->paidCalls);
+        $rest = $this->confirmedFields('77777777-aaaa-bbbb-cccc-000000000072', 'tx72', '40.000000');
+        unset($rest['txid_out']);
+        $this->assertSame(200, $this->deliverJson($rest)->status);
+        $this->assertSame(['1001'], $this->orders->paidCalls);
+        $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
+        $this->assertSame(200, $this->deliverJson($rest)->status);
+        $this->assertSame(['1001'], $this->orders->paidCalls);
+        $this->assertSame('100.000000', $this->orders->orders['1001']['received']);
+    }
+
     public function testEndpointPreservesSignedGetBytesWithSlashedGlobals(): void
     {
         $fields = $this->confirmedFields('11111111-aaaa-bbbb-cccc-000000000010', "tx-slash\\'quoted", '100.000000');

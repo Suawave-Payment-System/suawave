@@ -23,11 +23,12 @@ class OrderResolver
     public function resolve(RequestInterface $request): ?Order
     {
         $entityId = (int) $request->getParam('order_id');
-        if ($entityId > 0) {
-            return $this->customerOrder($entityId);
+        $order = $entityId > 0 ? $this->customerOrder($entityId) : $this->checkoutSession->getLastRealOrder();
+        $reference = $request->getParam('order_ref');
+        if ($order === null || !$order->getId() || !$this->isSuawave($order)) {
+            return null;
         }
-        $order = $this->checkoutSession->getLastRealOrder();
-        return $order->getId() && $this->isSuawave($order) ? $order : null;
+        return $reference === null || $reference === (string) $order->getIncrementId() ? $order : null;
     }
 
     private function customerOrder(int $entityId): ?Order
@@ -43,7 +44,6 @@ class OrderResolver
         if (!$order instanceof Order
             || (int) $order->getCustomerId() === 0
             || (int) $order->getCustomerId() !== (int) $this->customerSession->getCustomerId()
-            || !$this->isSuawave($order)
         ) {
             return null;
         }

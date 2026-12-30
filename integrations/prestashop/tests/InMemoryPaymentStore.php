@@ -29,6 +29,12 @@ final class InMemoryPaymentStore implements PaymentStore
         return $this->paidFirst(array_filter($this->records, static fn (PaymentRecord $row): bool => $row->orderId === $orderId));
     }
 
+    public function findForDisplay(int $orderId, ?int $now = null): ?PaymentRecord
+    {
+        $rows = array_filter($this->records, static fn (PaymentRecord $row): bool => $row->orderId === $orderId);
+        return \Suawave\CartAttempts::paid($rows) ?? \Suawave\CartAttempts::confirming($rows, $now ?? time()) ?? \Suawave\CartAttempts::current($rows);
+    }
+
     private function paidFirst(array $rows): ?PaymentRecord
     {
         foreach ($rows as $row) {

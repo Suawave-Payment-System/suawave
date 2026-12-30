@@ -22,7 +22,7 @@
       </dl>
       <div id="suawave-qr" class="mb-3" style="width: 220px"></div>
     </div>
-    <p id="suawave-state" class="fw-bold"></p>
+    <p id="suawave-state" role="status" class="fw-bold"></p>
   </div>
 </div>
 <script type="text/javascript" src="{{ qr_script }}"></script>
@@ -33,7 +33,6 @@
   var successUrl = '{{ success }}'.replace(/&amp;/g, '&');
   var messages = {
     waiting: {{ text_waiting|json_encode|raw }},
-    detected: {{ text_detected|json_encode|raw }},
     paid: {{ text_paid|json_encode|raw }}
   };
   var button = document.getElementById('suawave-pay');
@@ -42,10 +41,11 @@
   var destination = document.getElementById('suawave-destination');
   var state = document.getElementById('suawave-state');
   var timer = null;
+  button.disabled = true;
 
   function stopPolling() {
     if (timer !== null) {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       timer = null;
     }
   }
@@ -70,6 +70,7 @@
     alertBox.textContent = text;
     alertBox.classList.remove('d-none');
     button.disabled = false;
+    button.classList.remove('d-none');
   }
 
   function apply(data) {
@@ -83,32 +84,60 @@
       closeWindow(data.closed_text);
       return false;
     }
+    if (data.status === 'detected') {
+      hideDestination();
+      button.disabled = true;
+      button.classList.add('d-none');
+      details.classList.remove('d-none');
+      state.textContent = data.message;
+      return true;
+    }
+    if (data.status !== 'waiting') {
+      return false;
+    }
+    button.classList.remove('d-none');
+    details.classList.remove('d-none');
     if (data.instruction) {
       document.getElementById('suawave-instruction').textContent = data.instruction;
     }
-    if (data.address && !data.window_closed) {
+    if (data.address) {
       document.getElementById('suawave-amount').textContent = data.amount;
       document.getElementById('suawave-asset').textContent = data.asset;
       document.getElementById('suawave-address').textContent = data.address;
       document.getElementById('suawave-deadline').textContent = data.deadline;
       renderQr(data.qr_text);
+      destination.classList.remove('d-none');
     }
     if (data.covered) {
       hideDestination();
       state.textContent = data.instruction;
       return true;
     }
-    if (data.window_closed) {
-      hideDestination();
-    }
-    state.textContent = messages[data.status] || messages.waiting;
+    state.textContent = messages.waiting;
     return true;
   }
 
-  function poll() {
-    fetch(statusUrl, { credentials: 'same-origin' })
+  function poll(initial) {
+    fetch(statusUrl, { credentials: 'same-origin', cache: 'no-store' })
       .then(function (response) { return response.json(); })
-      .then(apply);
+      .then(function (data) {
+        if (apply(data)) {
+          button.disabled = true;
+          timer = window.setTimeout(poll, 5000);
+        } else if (data.status === 'unknown') {
+          hideDestination();
+          details.classList.add('d-none');
+          button.classList.remove('d-none');
+          button.disabled = false;
+        }
+      })
+      .catch(function () {
+        if (initial) {
+          button.disabled = false;
+        } else if (button.disabled) {
+          timer = window.setTimeout(poll, 5000);
+        }
+      });
   }
 
   button.addEventListener('click', function () {
@@ -127,17 +156,12 @@
         if (!apply(data)) {
           return;
         }
-        if (data.address && !data.window_closed) {
-          destination.classList.remove('d-none');
-        } else {
-          hideDestination();
-        }
-        details.classList.remove('d-none');
-        timer = window.setInterval(poll, 5000);
+        timer = window.setTimeout(poll, 5000);
       })
       .catch(function () {
         button.disabled = false;
       });
   });
+  poll(true);
 })();
 </script>

@@ -1,5 +1,7 @@
 {if $suawave_paid}
   <p>{l s='Your crypto payment has been confirmed. Thank you.' d='Modules.Suawave.Shop'}</p>
+{elseif $suawave_detected}
+  <p role="status">{l s='Payment received — confirming on %1$s, usually %2$s.' sprintf=[$suawave_network, $suawave_eta] d='Modules.Suawave.Shop'}</p>
 {elseif $suawave_closed}
   <section class="suawave-payment">
     <h3>{l s='Payment window closed' d='Modules.Suawave.Shop'}</h3>
@@ -39,11 +41,7 @@
     {if $suawave_qr}
       <p><img src="{$suawave_qr|escape:'htmlall':'UTF-8'}" alt="{l s='Payment QR code' d='Modules.Suawave.Shop'}" width="256" height="256"></p>
     {/if}
-    {if $suawave_detected}
-      <p>{l s='Your transfer was detected and is waiting for confirmations. This page does not update by itself, reload it or check your order history later.' d='Modules.Suawave.Shop'}</p>
-    {else}
-      <p>{l s='The order is confirmed automatically once the transfer is confirmed on the network.' d='Modules.Suawave.Shop'}</p>
-    {/if}
+    <p>{l s='The order is confirmed automatically once the transfer is confirmed on the network.' d='Modules.Suawave.Shop'}</p>
     <p>{l s='Received so far:' d='Modules.Suawave.Shop'} {$suawave_received|escape:'htmlall':'UTF-8'}</p>
     {if $suawave_covered}
     {else}
@@ -53,4 +51,8 @@
     {/if}
     <p>{l s='Minimum accepted per transfer:' d='Modules.Suawave.Shop'} {$suawave_minimum|escape:'htmlall':'UTF-8'}</p>
   </section>
+{/if}
+
+{if $suawave_poll_url}
+  <span hidden data-suawave-status="{$suawave_poll_url|escape:'htmlall':'UTF-8'}" data-suawave-revision="{$suawave_revision|escape:'htmlall':'UTF-8'}"></span>
 {/if}

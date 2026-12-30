@@ -73,11 +73,13 @@ final class CoinSelectionTest extends TestCase
 
     public function testCheckoutReceivesTheOfferedCoinsAndTheLogo(): void
     {
-        $config = (new ConfigProvider(ShopConfig::config(self::BOTH), new Repository(), new StoreStub()))->getConfig();
+        $config = (new ConfigProvider(ShopConfig::config(['wallet_eth' => ShopConfig::EVM] + self::BOTH), new Repository(), new StoreStub()))->getConfig();
         self::assertSame([
-            ['value' => 'trc20/usdt', 'label' => 'USDT on TRON (TRC20)'],
-            ['value' => 'bep20/usdt', 'label' => 'USDT on BNB Smart Chain (BEP20)'],
-            ['value' => 'bep20/usdc', 'label' => 'USDC on BNB Smart Chain (BEP20)'],
+            ['value' => 'trc20/usdt', 'label' => 'USDT on TRON (TRC20) (about 1 minute, network fees vary by wallet)'],
+            ['value' => 'bep20/usdt', 'label' => 'USDT on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            ['value' => 'bep20/usdc', 'label' => 'USDC on BNB Smart Chain (BEP20) (under 1 minute, typically low network fees)'],
+            ['value' => 'erc20/usdt', 'label' => 'USDT on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
+            ['value' => 'erc20/usdc', 'label' => 'USDC on Ethereum (ERC20) (15–20 minutes, often higher network fees)'],
         ], $config['payment']['suawave']['coins']);
         self::assertStringEndsWith('Suawave_Payment/images/suawave-logo.png', $config['payment']['suawave']['logo']);
         $single = (new ConfigProvider(ShopConfig::config(['wallet_eth' => ShopConfig::EVM]), new Repository(), new StoreStub()))->getConfig();

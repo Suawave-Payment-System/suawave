@@ -24,7 +24,7 @@ class Suawave extends PaymentModule
     {
         $this->name = 'suawave';
         $this->tab = 'payments_gateways';
-        $this->version = '1.1.0';
+        $this->version = '1.1.1';
         $this->author = 'Suawave';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -93,7 +93,7 @@ class Suawave extends PaymentModule
         foreach ($coins as $ticker => $label) {
             $option = new PaymentOption();
             $option->setModuleName($this->name)
-                ->setCallToActionText(count($coins) === 1 ? $title : $title . ': ' . $label)
+                ->setCallToActionText(count($coins) === 1 ? $title : sprintf('%s: %s (%s)', $title, $label, $this->networkHint($ticker)))
                 ->setLogo($logo)
                 ->setAction($this->context->link->getModuleLink($this->name, 'validation', ['coin' => $ticker], true));
             $options[] = $option;
@@ -123,7 +123,7 @@ class Suawave extends PaymentModule
         if (!Validate::isLoadedObject($order) || $order->module !== $this->name) {
             return '';
         }
-        $record = PrestashopRuntime::store()->findByOrderId((int) $order->id);
+        $record = PrestashopRuntime::store()->findForDisplay((int) $order->id);
         if ($record === null) {
             return '';
         }
@@ -146,7 +146,7 @@ class Suawave extends PaymentModule
 
     private function renderInstructions(Order $order): string
     {
-        $record = PrestashopRuntime::store()->findByOrderId((int) $order->id);
+        $record = PrestashopRuntime::store()->findForDisplay((int) $order->id);
         if ($record === null) {
             return '';
         }
@@ -155,7 +155,7 @@ class Suawave extends PaymentModule
             PrestashopRuntime::expiry($this->expiryNote())->noteIfDue($record, $now);
         }
         $retry = (int) $order->getCurrentState() === (int) PrestashopRuntime::setting(PrestashopRuntime::AWAITING_STATE);
-        $this->context->smarty->assign(InstructionsView::variables(
+        $vars = InstructionsView::variables(
             $record,
             (int) $order->id,
             (string) $order->reference,
@@ -164,8 +164,41 @@ class Suawave extends PaymentModule
             fn (PaymentRecord $shown, string $amount): string => $this->qrFor($shown, $amount),
             $retry ? $this->context->link->getModuleLink($this->name, 'validation', [], true) : '',
             $retry ? (string) $order->secure_key : ''
-        ));
+        );
+        $vars['suawave_eta'] = $this->networkEta($record->ticker);
+        $vars['suawave_poll_url'] = $vars['suawave_paid'] ? '' : $this->context->link->getModuleLink($this->name, 'status', [
+            'id_order' => (int) $order->id,
+            'key' => (string) $order->secure_key,
+        ], true);
+        if ($vars['suawave_poll_url'] !== '') {
+            $this->context->controller->registerJavascript(
+                'module-suawave-payment-status',
+                'modules/' . $this->name . '/views/js/payment-status.js',
+                ['position' => 'bottom']
+            );
+        }
+        $this->context->smarty->assign($vars);
         return $this->fetch('module:suawave/views/templates/hook/payment_return.tpl');
+    }
+
+    private function networkEta(string $ticker): string
+    {
+        return match (Networks::forTicker($ticker)) {
+            'tron' => $this->trans('about 1 minute', [], 'Modules.Suawave.Shop'),
+            'bsc' => $this->trans('under 1 minute', [], 'Modules.Suawave.Shop'),
+            'eth' => $this->trans('15–20 minutes', [], 'Modules.Suawave.Shop'),
+            default => $this->trans('a few minutes', [], 'Modules.Suawave.Shop'),
+        };
+    }
+
+    private function networkHint(string $ticker): string
+    {
+        $fees = match (Networks::forTicker($ticker)) {
+            'bsc' => $this->trans('typically low network fees', [], 'Modules.Suawave.Shop'),
+            'eth' => $this->trans('often higher network fees', [], 'Modules.Suawave.Shop'),
+            default => $this->trans('network fees vary by wallet', [], 'Modules.Suawave.Shop'),
+        };
+        return $this->networkEta($ticker) . ', ' . $fees;
     }
 
     private function sweepExpired(): void

@@ -25,6 +25,34 @@ final class InstructionsTemplateTest extends TestCase
         $this->assertStringNotContainsString('id_order', $html);
     }
 
+    public function testConfirmingPastTheDeadlineHidesAddressQrAndRetry(): void
+    {
+        $qrCalls = 0;
+        $html = $this->render(PaymentRecord::DETECTED, self::DEADLINE + 1, $qrCalls);
+
+        $this->assertSame(0, $qrCalls);
+        $this->assertStringContainsString('Payment received — confirming on TRON, usually about 1 minute.', $html);
+        $this->assertStringNotContainsString('TDepositA', $html);
+        $this->assertStringNotContainsString('Send exactly', $html);
+        $this->assertStringNotContainsString('<form', $html);
+        $this->assertStringContainsString('data-suawave-status=', $html);
+    }
+
+    public function testConfirmingInstructionsCloseAfterGraceAndUseTheRegisteredPollingAsset(): void
+    {
+        $html = $this->render(PaymentRecord::DETECTED, self::DEADLINE + 86400);
+        $this->assertStringContainsString('Payment window closed', $html);
+        $this->assertStringContainsString('Request a new payment address', $html);
+        $this->assertStringNotContainsString('confirming on', $html);
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringContainsString('data-suawave-status=', $html);
+
+        $module = (string) file_get_contents(dirname(__DIR__) . '/suawave/suawave.php');
+        $this->assertStringContainsString('->registerJavascript(', $module);
+        $this->assertStringContainsString('/views/js/payment-status.js', $module);
+        $this->assertStringNotContainsString("->trans('%1\$s, %2\$s'", $module);
+    }
+
     public function testExpiredWindowHidesAddressAndQrAndShowsTheOrderId(): void
     {
         $qrCalls = 0;
@@ -88,6 +116,8 @@ final class InstructionsTemplateTest extends TestCase
             'https://shop.example/module/suawave/validation?a=1&b=2',
             'secret-key'
         );
+        $vars['suawave_eta'] = 'about 1 minute';
+        $vars['suawave_poll_url'] = 'https://shop.example/module/suawave/status';
         return TemplateRenderer::render($this->template(), $vars);
     }
 

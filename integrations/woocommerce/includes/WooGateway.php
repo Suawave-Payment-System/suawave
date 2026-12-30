@@ -150,7 +150,7 @@ final class WooGateway extends \WC_Payment_Gateway
         $chosen = $this->postedCoin();
         echo '<p class="form-row form-row-wide"><label for="' . esc_attr(self::COIN_FIELD) . '">' . esc_html__('Pay with', 'suawave-payments') . '</label><select id="' . esc_attr(self::COIN_FIELD) . '" name="' . esc_attr(self::COIN_FIELD) . '">';
         foreach ($coins as $ticker => $label) {
-            echo '<option value="' . esc_attr($ticker) . '"' . selected($chosen, $ticker, false) . '>' . esc_html($label) . '</option>';
+            echo '<option value="' . esc_attr($ticker) . '"' . selected($chosen, $ticker, false) . '>' . esc_html(Networks::checkoutLabel($ticker, $label)) . '</option>';
         }
         echo '</select></p>';
     }
@@ -255,7 +255,7 @@ final class WooGateway extends \WC_Payment_Gateway
     {
         $order = wc_get_order($orderId);
         if ($order instanceof \WC_Order && $order->get_payment_method() === $this->id) {
-            echo wp_kses(WooPayments::live()->html($order, true, time(), wp_timezone()), self::allowedHtml(), self::allowedProtocols());
+            echo wp_kses(WooPayments::live()->html($order, true, time(), wp_timezone(), watch: true), self::allowedHtml(), self::allowedProtocols());
         }
     }
 
@@ -274,11 +274,11 @@ final class WooGateway extends \WC_Payment_Gateway
     private static function allowedHtml(): array
     {
         return [
-            'section' => ['class' => true],
+            'section' => ['class' => true, 'data-suawave-status' => true, 'data-suawave-revision' => true],
             'h2' => [],
             'ul' => [],
             'li' => [],
-            'p' => [],
+            'p' => ['role' => true],
             'strong' => ['style' => true],
             'img' => ['alt' => true, 'width' => true, 'height' => true, 'src' => true],
         ];

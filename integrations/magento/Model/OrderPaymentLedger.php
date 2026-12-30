@@ -7,6 +7,7 @@ namespace Suawave\Payment\Model;
 use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\AttemptLedgerInterface;
 use Suawave\Payment\Core\Decimal;
+use Suawave\Payment\Core\Networks;
 use Magento\Framework\DB\TransactionFactory;
 use Magento\Sales\Api\OrderRepositoryInterface;
 use Magento\Sales\Model\Order;
@@ -65,10 +66,10 @@ class OrderPaymentLedger implements AttemptLedgerInterface
         $this->orders->save($order);
     }
 
-    public function recordExpiry(string $orderReference, string $nonce, string $note): void
+    public function recordExpiry(string $orderReference, string $marker, string $note): void
     {
         $order = $this->loadOrFail($orderReference);
-        $order->getPayment()->setAdditionalInformation(self::EXPIRY_NOTED, $nonce);
+        $order->getPayment()->setAdditionalInformation(self::EXPIRY_NOTED, $marker);
         $order->addCommentToStatusHistory($note);
         $this->orders->save($order);
     }
@@ -86,6 +87,23 @@ class OrderPaymentLedger implements AttemptLedgerInterface
         $this->orders->save($order);
     }
 
+    public function recordPending(string $orderReference, string $nonce, string $depositTransaction, string $ticker): void
+    {
+        $order = $this->loadOrFail($orderReference);
+        $payment = $order->getPayment();
+        $states = (array) $payment->getAdditionalInformation(ExpectedPayment::DEPOSIT_STATES);
+        if (isset($states[$nonce][$depositTransaction])) {
+            return;
+        }
+        $states[$nonce][$depositTransaction] = $ticker;
+        $payment->setAdditionalInformation(ExpectedPayment::DEPOSIT_STATES, $states);
+        if ($payment->getAdditionalInformation(self::EXPIRY_NOTED) === $nonce) {
+            $payment->setAdditionalInformation(self::EXPIRY_NOTED, '');
+        }
+        $order->addCommentToStatusHistory((string) __('Suawave payment received, waiting for network confirmation.'));
+        $this->orders->save($order);
+    }
+
     public function applyDeposit(
         string $orderReference,
         string $eventUuid,
@@ -94,7 +112,8 @@ class OrderPaymentLedger implements AttemptLedgerInterface
         string $newReceivedTotal,
         bool $fullyPaid,
         ?int $previousAttempt = null,
-        bool $quoteChanged = false
+        bool $quoteChanged = false,
+        string $payoutTransaction = ''
     ): void {
         $order = $this->loadOrFail($orderReference);
         $payment = $order->getPayment();
@@ -105,6 +124,7 @@ class OrderPaymentLedger implements AttemptLedgerInterface
             $paying = [
                 'nonce' => (string) $payment->getAdditionalInformation(self::NONCE),
                 'address' => (string) $payment->getAdditionalInformation(self::ADDRESS),
+                'ticker' => (string) $payment->getAdditionalInformation(self::TICKER),
                 'attempt' => 'current',
             ];
         } else {
@@ -116,18 +136,25 @@ class OrderPaymentLedger implements AttemptLedgerInterface
             $paying = [
                 'nonce' => (string) $previous[$previousAttempt]['nonce'],
                 'address' => (string) $previous[$previousAttempt]['address'],
+                'ticker' => (string) ($previous[$previousAttempt]['ticker'] ?? ''),
                 'attempt' => 'previous',
             ];
         }
+        $states = (array) $payment->getAdditionalInformation(ExpectedPayment::DEPOSIT_STATES);
+        $states[$paying['nonce']][$depositTransaction] = '';
+        $payment->setAdditionalInformation(ExpectedPayment::DEPOSIT_STATES, $fullyPaid ? [] : $states);
         $comment = sprintf(
-            'Confirmed crypto deposit %s of %s (event %s) to %s. Received on that address in total: %s.',
+            'Confirmed crypto deposit %s of %s on %s (event %s) to %s. Received on that address in total: %s.',
             $depositTransaction,
             Decimal::plain($depositAmount),
+            Networks::name($paying['ticker']),
             $eventUuid,
             $paying['address'],
             Decimal::plain($newReceivedTotal)
         );
         if ($fullyPaid && !$wasPaid) {
+            $comment .= ' ' . self::payoutNote($payoutTransaction);
+            unset($paying['ticker']);
             $payment->setAdditionalInformation(self::PAID, '1');
             $payment->setAdditionalInformation(self::PAID_BY, $paying);
             $this->invoice($order);
@@ -142,6 +169,13 @@ class OrderPaymentLedger implements AttemptLedgerInterface
         }
         $order->addCommentToStatusHistory($comment);
         $this->orders->save($order);
+    }
+
+    private static function payoutNote(string $payoutTransaction): string
+    {
+        return $payoutTransaction === ''
+            ? 'Suawave payment confirmed. Payout to your wallet follows.'
+            : sprintf('Suawave payment confirmed. Paid out to your wallet, transaction %s.', $payoutTransaction);
     }
 
     private function loadOrFail(string $orderReference): Order

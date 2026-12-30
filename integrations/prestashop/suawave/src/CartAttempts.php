@@ -26,6 +26,16 @@ final class CartAttempts
         return null;
     }
 
+    public static function confirming(array $rows, int $now): ?PaymentRecord
+    {
+        foreach ($rows as $row) {
+            if ($row->isConfirming($now)) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
     public static function byAddress(array $rows, string $addressIn): ?PaymentRecord
     {
         foreach ($rows as $row) {

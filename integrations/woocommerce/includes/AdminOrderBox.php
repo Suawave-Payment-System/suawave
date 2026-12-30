@@ -36,11 +36,22 @@ final class AdminOrderBox
         if (!$order instanceof \WC_Order) {
             return;
         }
+        $now = time();
+        if (!$order->is_paid()
+            && PaymentWindow::confirmationLapsed(PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at')), $now)
+            && WooOrderStore::confirmingTicker($order, $now) !== ''
+        ) {
+            try {
+                WooPayments::live()->closeIfExpired((string) $order->get_id(), $now);
+                $order = wc_get_order($order->get_id()) ?: $order;
+            } catch (LockUnavailable) {
+            }
+        }
         $meta = [];
         foreach (self::FIELDS as $field) {
             $meta[$field] = (string) $order->get_meta('_suawave_' . $field);
         }
-        $html = self::html($meta, $order->is_paid(), $order->get_meta(WooOrderStore::TEST_MODE) === 'yes', time(), wp_timezone());
+        $html = self::html($meta, $order->is_paid(), $order->get_meta(WooOrderStore::TEST_MODE) === 'yes', $now, wp_timezone());
         echo wp_kses($html, ['p' => [], 'strong' => [], 'br' => [], 'wbr' => []]);
     }
 

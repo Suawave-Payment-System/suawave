@@ -75,18 +75,18 @@ final class PaymentAttemptTest extends TestCase
         });
     }
 
-    private function confirmed(string $nonce, string $address, string $uuid, string $value = '100.000000', string $coin = 'trc20_usdt'): CallbackResult
+    private function confirmed(string $nonce, string $address, string $uuid, string $value = '100.000000', string $coin = 'trc20_usdt', ?string $txid = null): CallbackResult
     {
         return $this->processor->process(['order' => (string) self::ORDER, 'nonce' => $nonce, 'src' => 'woo'], [
             'uuid' => $uuid, 'address_in' => $address, 'coin' => $coin, 'pending' => '0',
-            'txid_in' => 'tx-' . $uuid, 'txid_out' => 'out', 'value_coin' => $value,
+            'txid_in' => $txid ?? 'tx-' . $uuid, 'txid_out' => 'out', 'value_coin' => $value,
         ]);
     }
 
-    private function pending(string $nonce, string $address, string $uuid): CallbackResult
+    private function pending(string $nonce, string $address, string $uuid, ?string $txid = null): CallbackResult
     {
         return $this->processor->process(['order' => (string) self::ORDER, 'nonce' => $nonce, 'src' => 'woo'], [
-            'uuid' => $uuid, 'address_in' => $address, 'coin' => 'trc20_usdt', 'pending' => '1', 'txid_in' => 'tx-' . $uuid,
+            'uuid' => $uuid, 'address_in' => $address, 'coin' => 'trc20_usdt', 'pending' => '1', 'txid_in' => $txid ?? 'tx-' . $uuid, 'value_coin' => '60.000000',
         ]);
     }
 
@@ -169,6 +169,31 @@ final class PaymentAttemptTest extends TestCase
         $this->assertCount(0, $this->notesLike('100.000000'));
     }
 
+    public function testPaidNoteWithoutPayoutTransactionSaysThePayoutFollows(): void
+    {
+        $result = $this->processor->process(['order' => (string) self::ORDER, 'nonce' => self::OLD_NONCE, 'src' => 'woo'], [
+            'uuid' => '30000000-0000-0000-0000-000000000004', 'address_in' => self::OLD_ADDRESS, 'coin' => 'trc20_usdt', 'pending' => '0',
+            'txid_in' => 'tx-final', 'value_coin' => '100.000000',
+        ]);
+        $this->assertSame(200, $result->status);
+        $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
+        $this->assertSame(
+            ['Confirmed deposit of 100.00 to ' . self::OLD_ADDRESS . ' on TRON (current attempt, tx tx-final). Total received 100.00 of 100.00. Payout to your wallet follows.'],
+            $this->notesLike('Confirmed deposit')
+        );
+        $this->assertCount(0, $this->notesLike('payout )'));
+        $this->assertCount(0, $this->notesLike('Paid out'));
+    }
+
+    public function testPaidNoteWithPayoutTransactionNamesIt(): void
+    {
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '30000000-0000-0000-0000-000000000005', '100.000000', 'trc20_usdt', 'tx-in')->status);
+        $this->assertSame(
+            ['Confirmed deposit of 100.00 to ' . self::OLD_ADDRESS . ' on TRON (current attempt, tx tx-in). Total received 100.00 of 100.00. Paid out to your wallet (tx out).'],
+            $this->notesLike('Confirmed deposit')
+        );
+    }
+
     private function seedEighteenDecimals(): void
     {
         FakeWoo::editTotal(self::ORDER, '11.25', 'EUR');
@@ -216,12 +241,85 @@ final class PaymentAttemptTest extends TestCase
         $this->assertSame('processing', FakeWoo::order(self::ORDER)->status);
     }
 
+    public function testPendingDepositHidesInstructionsAndOnlyItsConfirmationAddsCredit(): void
+    {
+        FakeWoo::order(self::ORDER)->update_status('pending');
+        $zone = new \DateTimeZone('UTC');
+        $render = fn (): string => $this->payments()->html(FakeWoo::order(self::ORDER), true, self::DEADLINE - 1, $zone);
+        $pending = '10000000-0000-0000-0000-000000000010';
+        $confirmed = '10000000-0000-0000-0000-000000000011';
+
+        $this->assertStringContainsString('Send exactly', $render());
+        $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, $pending, 'same-tx')->status);
+        $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, $pending, 'same-tx')->status);
+        $html = $render();
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('on-hold', $order->status);
+        $this->assertSame('0', $order->get_meta('_suawave_received'));
+        $this->assertCount(1, $this->notesLike('Deposit detected'));
+        $this->assertStringContainsString('confirming on TRON, usually about 1 minute', $html);
+        $this->assertStringNotContainsString(self::OLD_ADDRESS, $html);
+        $this->assertStringNotContainsString('Send exactly', $html);
+        $this->assertStringNotContainsString('<img', $html);
+
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, $confirmed, '60.000000', txid: 'same-tx')->status);
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, $confirmed, '60.000000', txid: 'same-tx')->status);
+        $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000012', 'same-tx')->status);
+        $order = FakeWoo::order(self::ORDER);
+        $this->assertSame('60.000000', $order->get_meta('_suawave_received'));
+        $this->assertFalse($order->is_paid());
+        $this->assertStringContainsString('Still to pay: <strong>40.00 USDT', $render());
+
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000013', '40.000000')->status);
+        $this->assertTrue(FakeWoo::order(self::ORDER)->is_paid());
+        $this->assertStringContainsString('Payment received. Thank you.', $render());
+    }
+
     public function testDetectedDepositKeepsTheOrderOnHoldWhenTheWindowCloses(): void
     {
         $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000002')->status);
         $this->assertTrue($this->payments()->closeIfExpired((string) self::ORDER, self::DEADLINE));
         $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
         $this->assertCount(1, $this->notesLike('waiting for confirmation'));
+    }
+
+    public function testConfirmingOrderClosesAfterGraceAndAcceptsLatePaymentOnTheOldAddress(): void
+    {
+        $payments = $this->payments();
+        $order = FakeWoo::order(self::ORDER);
+        $zone = new \DateTimeZone('UTC');
+        $lapse = self::DEADLINE + 86400;
+        $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000021', 'late-tx')->status);
+        $this->assertTrue($payments->closeIfExpired((string) self::ORDER, self::DEADLINE));
+        $this->assertFalse($payments->closeIfExpired((string) self::ORDER, $lapse - 1));
+        $this->assertStringContainsString('confirming on TRON', $payments->html($order, true, $lapse - 1, $zone, watch: true));
+        $this->assertSame('on-hold', FakeWoo::order(self::ORDER)->status);
+
+        $this->assertTrue($payments->closeIfExpired((string) self::ORDER, $lapse));
+        $this->assertFalse($payments->closeIfExpired((string) self::ORDER, $lapse + 1));
+        $this->assertSame('pending', FakeWoo::order(self::ORDER)->status);
+        $this->assertCount(1, $this->notesLike('transfer detected but never confirmed — check before shipping or cancelling'));
+        $closed = $payments->html($order, true, $lapse, $zone, watch: true);
+        $this->assertStringContainsString('Please contact the shop', $closed);
+        $this->assertStringNotContainsString('confirming on', $closed);
+        $this->assertStringNotContainsString('data-suawave-status=', $closed);
+        $this->assertStringContainsString('Please contact the shop', $payments->text($order, $lapse, $zone));
+
+        $this->assertSame(WooPayments::RENEWED, $this->renew());
+        $this->assertSame(200, $this->confirmed(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000022', txid: 'late-tx')->status);
+        $this->assertTrue(FakeWoo::order(self::ORDER)->is_paid());
+        $this->assertSame(self::OLD_NONCE, FakeWoo::order(self::ORDER)->get_meta(WooOrderStore::PAID_NONCE));
+    }
+
+    public function testPendingCallbackSchedulesTheGraceDeadline(): void
+    {
+        $expiresAt = time() + 3600;
+        $order = FakeWoo::order(self::ORDER);
+        $order->update_meta_data('_suawave_expires_at', (string) $expiresAt);
+        $order->save();
+
+        $this->assertSame(200, $this->pending(self::OLD_NONCE, self::OLD_ADDRESS, '10000000-0000-0000-0000-000000000023')->status);
+        $this->assertSame([[$expiresAt + 86400, WooOrderStore::EXPIRY_HOOK, [self::ORDER]]], FakeWoo::$scheduled);
     }
 
     public function testRenewalAfterExpiryIssuesANewNonceAndAddressAndSupersedesTheOldAttempt(): void

@@ -128,6 +128,6 @@ final class PaymentWindowTest extends TestCase
 
         $store->findOverdue(1789000001);
         $this->assertStringContainsString('`expiry_noted_at` IS NULL', end($db->queries));
-        $this->assertStringNotContainsString('"detected"', end($db->queries));
+        $this->assertStringContainsString('`status` = "detected" AND `expires_at` <= 1788913601', end($db->queries));
     }
 }

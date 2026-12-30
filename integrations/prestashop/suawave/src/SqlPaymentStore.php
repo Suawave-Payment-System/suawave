@@ -26,6 +26,15 @@ final class SqlPaymentStore implements PaymentStore
         return $this->select('`p`.`id_order` = ' . $orderId . self::PAID_FIRST);
     }
 
+    public function findForDisplay(int $orderId, ?int $now = null): ?PaymentRecord
+    {
+        $rows = $this->db->fetchRows(
+            'SELECT * FROM `' . $this->prefix . 'suawave_payment` WHERE `id_order` = ' . $orderId . ' ORDER BY `id_payment` ASC'
+        );
+        $records = array_map(self::toRecord(...), $rows);
+        return CartAttempts::paid($records) ?? CartAttempts::confirming($records, $now ?? time()) ?? CartAttempts::current($records);
+    }
+
     public function findByAddressIn(string $addressIn): ?PaymentRecord
     {
         return $this->select('`p`.`address_in` = ' . $this->quote($addressIn));
@@ -43,7 +52,10 @@ final class SqlPaymentStore implements PaymentStore
     {
         $table = '`' . $this->prefix . 'suawave_payment`';
         return $this->select(
-            "`p`.`status` IN ('" . PaymentRecord::AWAITING . "', '" . PaymentRecord::DETECTED . "') AND `p`.`id_order` > 0 AND `p`.`expires_at` IS NOT NULL AND `p`.`expires_at` <= " . $now
+            "((`p`.`status` = '" . PaymentRecord::AWAITING . "'"
+            . " OR (`p`.`status` = '" . PaymentRecord::DETECTED . "' AND `p`.`deposit_states` IS NULL AND `p`.`received` > 0)) AND `p`.`expires_at` <= " . $now
+            . " OR `p`.`status` = '" . PaymentRecord::DETECTED . "' AND `p`.`expires_at` <= " . ($now - PaymentWindow::CONFIRMATION_GRACE) . ')'
+            . ' AND `p`.`id_order` > 0'
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $table . ' `n` WHERE `n`.`id_cart` = `p`.`id_cart` AND (`n`.`id_payment` > `p`.`id_payment` OR `n`.`status` = \'' . PaymentRecord::PAID . '\'))'
             . ' ORDER BY `p`.`id_payment` ASC'
         );
@@ -66,9 +78,10 @@ final class SqlPaymentStore implements PaymentStore
             . '`expires_at` = ' . ($record->expiresAt === null ? 'NULL' : (string) $record->expiresAt) . ', '
             . '`quote` = ' . $this->quote($record->quote) . ', '
             . '`callback_origin` = ' . $this->quote($record->callbackOrigin) . ', '
+            . '`deposit_states` = ' . $this->quote(json_encode($record->depositStates, JSON_THROW_ON_ERROR)) . ', '
             . '`date_add` = NOW() '
             . 'ON DUPLICATE KEY UPDATE '
-            . '`id_order` = VALUES(`id_order`), `received` = VALUES(`received`), `status` = VALUES(`status`)'
+            . '`id_order` = VALUES(`id_order`), `received` = VALUES(`received`), `status` = VALUES(`status`), `deposit_states` = VALUES(`deposit_states`)'
         );
     }
 
@@ -121,10 +134,13 @@ final class SqlPaymentStore implements PaymentStore
             (string) $row['amount'],
             (string) $row['minimum'],
             (string) $row['received'],
-            (string) $row['status'],
+            ($row['status'] === PaymentRecord::DETECTED && !isset($row['deposit_states']) && Decimal::isPositive((string) $row['received']))
+                ? PaymentRecord::AWAITING
+                : (string) $row['status'],
             isset($row['expires_at']) && $row['expires_at'] !== '' ? (int) $row['expires_at'] : null,
             isset($row['quote']) ? (string) $row['quote'] : '',
-            isset($row['callback_origin']) ? (string) $row['callback_origin'] : ''
+            isset($row['callback_origin']) ? (string) $row['callback_origin'] : '',
+            (array) json_decode((string) ($row['deposit_states'] ?? ''), true)
         );
     }
 }

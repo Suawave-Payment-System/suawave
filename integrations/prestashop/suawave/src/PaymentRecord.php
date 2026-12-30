@@ -25,11 +25,12 @@ final class PaymentRecord
         public readonly string $status,
         public readonly ?int $expiresAt = null,
         public readonly string $quote = '',
-        public readonly string $callbackOrigin = ''
+        public readonly string $callbackOrigin = '',
+        public readonly array $depositStates = []
     ) {
     }
 
-    public function with(string $received, string $status): self
+    public function with(string $received, string $status, ?array $depositStates = null): self
     {
         return new self(
             $this->cartId,
@@ -44,7 +45,8 @@ final class PaymentRecord
             $status,
             $this->expiresAt,
             $this->quote,
-            $this->callbackOrigin
+            $this->callbackOrigin,
+            $depositStates ?? $this->depositStates
         );
     }
 
@@ -63,8 +65,54 @@ final class PaymentRecord
             $this->status,
             $this->expiresAt,
             $this->quote,
-            $this->callbackOrigin
+            $this->callbackOrigin,
+            $this->depositStates
         );
+    }
+
+    public function isConfirming(int $now): bool
+    {
+        return $this->status !== self::EXPIRED
+            && !PaymentWindow::confirmationLapsed($this->expiresAt, $now)
+            && $this->hasUnconfirmedTransfer();
+    }
+
+    public function hasUnconfirmedTransfer(): bool
+    {
+        if ($this->status === self::PAID) {
+            return false;
+        }
+        return in_array(true, $this->depositStates, true)
+            || ($this->status === self::DETECTED && $this->depositStates === [] && !Decimal::isPositive($this->received));
+    }
+
+    public function afterDetection(string $txid, int $now): self
+    {
+        if ($this->status === self::PAID || $this->status === self::EXPIRED
+            || ($this->status === self::AWAITING && PaymentWindow::isClosed($this->expiresAt, $now))
+            || PaymentWindow::confirmationLapsed($this->expiresAt, $now)
+            || array_key_exists($txid, $this->depositStates)
+        ) {
+            return $this;
+        }
+        $states = $this->depositStates;
+        $states[$txid] = true;
+        $status = $this->status === self::SUPERSEDED ? $this->status : self::DETECTED;
+        return $this->with($this->received, $status, $states);
+    }
+
+    public function afterConfirmation(string $txid, string $received): self
+    {
+        $states = $this->depositStates;
+        unset($states['']);
+        $states[$txid] = false;
+        $status = $this->status === self::DETECTED && !in_array(true, $states, true) ? self::AWAITING : $this->status;
+        return $this->with($received, $status, $states);
+    }
+
+    public function revision(int $now): string
+    {
+        return hash('sha256', serialize([$this->nonce, $this->status, $this->isConfirming($now), $this->received, $this->isOpen($now)]));
     }
 
     public function isOpen(int $now): bool
@@ -75,7 +123,7 @@ final class PaymentRecord
 
     public function isOverdue(int $now): bool
     {
-        return ($this->status === self::AWAITING || $this->status === self::DETECTED)
-            && PaymentWindow::isClosed($this->expiresAt, $now);
+        return in_array($this->status, [self::AWAITING, self::DETECTED], true)
+            && PaymentWindow::isClosed($this->expiresAt, $now) && !$this->isConfirming($now);
     }
 }

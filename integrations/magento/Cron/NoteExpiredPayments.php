@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Suawave\Payment\Cron;
 
+use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Model\Config;
 use Suawave\Payment\Model\ExpiryNoter;
 use Magento\Sales\Model\Order;
@@ -48,6 +49,8 @@ class NoteExpiredPayments
     {
         $collection = $this->collections->create();
         $info = 'suawave_payment.additional_information';
+        $nonce = "JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_nonce'))";
+        $noted = "JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_expiry_noted'))";
         $collection->getSelect()->join(
             ['suawave_payment' => $collection->getTable('sales_order_payment')],
             'main_table.entity_id = suawave_payment.parent_id',
@@ -58,7 +61,7 @@ class NoteExpiredPayments
             ->where('main_table.entity_id > ?', $cursor)
             ->where("COALESCE(JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_paid')), '0') <> '1'")
             ->where("CAST(JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_expires_at')) AS UNSIGNED) BETWEEN 1 AND ?", $now)
-            ->where("NOT (JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_expiry_noted')) <=> JSON_UNQUOTE(JSON_EXTRACT($info, '$.suawave_nonce')))")
+            ->where("NOT ($noted <=> $nonce) AND NOT ($noted <=> CONCAT($nonce, ?))", ExpectedPayment::CONFIRMATION_LAPSE_SUFFIX)
             ->order('main_table.entity_id ASC')
             ->limit(self::BATCH);
         return $collection;

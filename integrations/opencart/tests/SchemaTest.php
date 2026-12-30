@@ -17,6 +17,7 @@ final class SchemaTest extends TestCase
 
         $alters = array_values(array_filter($db->queries, static fn (string $sql): bool => str_starts_with($sql, 'ALTER TABLE')));
         $this->assertSame([
+            'ALTER TABLE `oc_suawave_payment` ADD COLUMN `deposit_states` MEDIUMTEXT NULL',
             'ALTER TABLE `oc_suawave_payment` ADD COLUMN `expires_at` INT UNSIGNED NULL DEFAULT NULL',
             'ALTER TABLE `oc_suawave_payment` ADD COLUMN `expiry_noted_at` INT UNSIGNED NULL DEFAULT NULL',
             'ALTER TABLE `oc_suawave_payment` ADD COLUMN `quote` VARCHAR(64) NOT NULL DEFAULT ""',
@@ -36,18 +37,18 @@ final class SchemaTest extends TestCase
     public function testUpgradeIsANoOpWhenEverythingExists(): void
     {
         $db = new FakeDb();
-        $db->found = ['expires_at', 'expiry_noted_at', 'quote', 'callback_origin'];
+        $db->found = ['deposit_states', 'expires_at', 'expiry_noted_at', 'quote', 'callback_origin'];
 
         (new Schema($db, 'oc_'))->upgrade();
 
-        $this->assertCount(6, $db->queries);
+        $this->assertCount(7, $db->queries);
         $this->assertSame([], array_filter($db->queries, static fn (string $sql): bool => str_starts_with($sql, 'ALTER TABLE')));
     }
 
     public function testUpgradeAddsOnlyWhatIsMissing(): void
     {
         $db = new FakeDb();
-        $db->found = ['expires_at', 'quote', 'callback_origin'];
+        $db->found = ['deposit_states', 'expires_at', 'quote', 'callback_origin'];
 
         (new Schema($db, 'oc_'))->upgrade();
 
@@ -58,7 +59,7 @@ final class SchemaTest extends TestCase
     public function testInstallCreatesBothTablesWithTheNewColumnsAndThenChecksThem(): void
     {
         $db = new FakeDb();
-        $db->found = ['expires_at', 'expiry_noted_at', 'quote', 'callback_origin'];
+        $db->found = ['deposit_states', 'expires_at', 'expiry_noted_at', 'quote', 'callback_origin'];
 
         (new Schema($db, 'oc_'))->install();
 
@@ -66,11 +67,12 @@ final class SchemaTest extends TestCase
         $this->assertStringContainsString('`expires_at` INT UNSIGNED NULL DEFAULT NULL', $db->queries[0]);
         $this->assertStringContainsString('`expiry_noted_at` INT UNSIGNED NULL DEFAULT NULL', $db->queries[0]);
         $this->assertStringContainsString('`quote` VARCHAR(64) NOT NULL DEFAULT ""', $db->queries[0]);
+        $this->assertStringContainsString('`deposit_states` MEDIUMTEXT NULL', $db->queries[0]);
         $this->assertStringContainsString('ENGINE=InnoDB', $db->queries[0]);
         $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `oc_suawave_event`', $db->queries[1]);
         $this->assertStringStartsWith('CREATE TABLE IF NOT EXISTS `oc_suawave_key`', $db->queries[2]);
         $this->assertStringContainsString('`callback_origin` VARCHAR(255) NOT NULL DEFAULT ""', $db->queries[0]);
-        $this->assertCount(8, $db->queries);
+        $this->assertCount(9, $db->queries);
     }
 
     public function testEnsureCurrentUpgradesALegacyInstallOnceAndRecordsTheVersion(): void
@@ -84,7 +86,7 @@ final class SchemaTest extends TestCase
         $this->assertContains('ALTER TABLE `oc_suawave_payment` ADD COLUMN `quote` VARCHAR(64) NOT NULL DEFAULT ""', $db->queries);
         $this->assertSame([
             'DELETE FROM `oc_setting` WHERE `store_id` = 0 AND `code` = "payment_suawave" AND `key` = "payment_suawave_schema"',
-            'INSERT INTO `oc_setting` SET `store_id` = 0, `code` = "payment_suawave", `key` = "payment_suawave_schema", `value` = "2", `serialized` = 0',
+            'INSERT INTO `oc_setting` SET `store_id` = 0, `code` = "payment_suawave", `key` = "payment_suawave_schema", `value` = "3", `serialized` = 0',
         ], array_slice($db->queries, -2));
     }
 

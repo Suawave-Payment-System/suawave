@@ -44,7 +44,7 @@ class Suawave extends Info
             $reference,
             time(),
             fn (int $expiresAt): string => $this->formatter->format($expiresAt, $storeId),
-            fn (string $text): string => (string) __($text)
+            fn (string $text, ...$args): string => (string) __($text, ...$args)
         );
         if (($additional[Config::TEST_MODE_INFO_KEY] ?? null) === '1') {
             $lines[(string) __('Mode')] = (string) __('Suawave test mode, no real funds');

@@ -58,6 +58,13 @@ class Instructions extends Template
         );
         $details['renew_url'] = $this->getUrl('suawave/payment/renew');
         $details['order_entity'] = (string) (int) $this->getRequest()->getParam('order_id');
+        $params = $details['order_entity'] === '0' ? [] : ['order_id' => $details['order_entity']];
+        $params['order_ref'] = $reference;
+        $details['poll'] = [
+            'url' => $this->getUrl('suawave/payment/status', $params),
+            'paymentUrl' => $this->getUrl('suawave/payment/index', $params),
+            'revision' => PaymentView::revision($payment, $now),
+        ];
         return $details;
     }
 

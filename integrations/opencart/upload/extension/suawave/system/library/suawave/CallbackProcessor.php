@@ -8,13 +8,16 @@ use Throwable;
 
 final class CallbackProcessor
 {
+    public const DETECTED_NOTE = 'Suawave payment received, waiting for network confirmation.';
     public function __construct(
         private readonly PublicKeyProvider $keys,
         private readonly string $externalOrigin,
         private readonly PaymentStore $store,
         private readonly OrderGateway $orders,
         private readonly bool $testMode = false,
-        private readonly string $legacyOrigin = ''
+        private readonly string $legacyOrigin = '',
+        private readonly string $detectedNote = self::DETECTED_NOTE,
+        private readonly ?\Closure $clock = null
     ) {
     }
 
@@ -104,30 +107,34 @@ final class CallbackProcessor
         }
         $paid = $this->store->findPaidByOrderId($record->orderId);
         if ($event['pending'] === '1') {
-            $current = $this->store->findByOrderId($record->orderId);
-            if ($paid === null && $current !== null && $current->addressIn === $record->addressIn && $record->status === PaymentRecord::AWAITING) {
-                $this->store->save($record->with($record->received, PaymentRecord::DETECTED));
+            if ($paid === null) {
+                $detected = $record->afterDetection($event['deposit'], $this->clock === null ? time() : ($this->clock)());
+                if ($detected !== $record) {
+                    $this->store->save($detected);
+                    $this->orders->addNote($record->orderId, $this->detectedNote);
+                }
             }
             return CallbackOutcome::acknowledged('pending');
         }
         $received = Decimal::add($record->received, $event['value_coin']);
+        $record = $record->afterConfirmation($event['deposit'], $received);
         if ($paid !== null) {
-            $this->store->save($record->with($received, $record->status));
+            $this->store->save($record);
             $this->orders->addNote($record->orderId, 'Suawave payment received on a previous attempt, reconcile: ' . Decimal::plain($event['value_coin']) . ' on ' . $record->addressIn . ' (total ' . Decimal::plain($received) . ' on that address' . $event['txid'] . '). The order was already paid on ' . $paid->addressIn . ', its status was not changed.');
             return CallbackOutcome::acknowledged('already_paid');
         }
         if (Decimal::compare($received, $record->amount) < 0) {
-            $this->store->save($record->with($received, $record->status));
+            $this->store->save($record);
             $this->orders->addNote($record->orderId, 'Suawave partial deposit confirmed: received ' . Decimal::plain($event['value_coin']) . ', total received ' . Decimal::plain($received) . ' of ' . Decimal::plain($record->amount) . ', outstanding ' . Decimal::plain(Decimal::subtract($record->amount, $received)) . $event['txid'] . '.');
             return CallbackOutcome::acknowledged('underpaid');
         }
         $payable = $this->orders->currentPayable($record->orderId);
         if ($payable === null || !CheckoutService::quotes($record, $payable)) {
-            $this->store->save($record->with($received, $record->status));
+            $this->store->save($record);
             $this->orders->addNote($record->orderId, 'Suawave payment of ' . Decimal::plain($received) . ' received for a quote of ' . Decimal::plain($record->amount) . ' that no longer matches the order total. The order was not marked paid, review it manually.');
             return CallbackOutcome::acknowledged('order_changed');
         }
-        $this->orders->markPaid($record->orderId, 'Suawave payment completed on ' . $record->addressIn . ': received ' . Decimal::plain($event['value_coin']) . ', total received ' . Decimal::plain($received) . ' of ' . Decimal::plain($record->amount) . $event['txid'] . '.');
+        $this->orders->markPaid($record->orderId, 'Suawave payment confirmed on ' . Networks::name($record->ticker) . ' to ' . $record->addressIn . ': received ' . Decimal::plain($event['value_coin']) . ', total received ' . Decimal::plain($received) . ' of ' . Decimal::plain($record->amount) . $event['txid'] . '. ' . self::payoutNote($event));
         $this->store->save($record->with($received, PaymentRecord::PAID));
         return CallbackOutcome::acknowledged('paid');
     }
@@ -156,8 +163,17 @@ final class CallbackProcessor
             'coin' => $fields['coin'],
             'pending' => $fields['pending'],
             'value_coin' => $valueCoin,
+            'deposit' => $fields['txid_in'] ?? '',
             'txid' => isset($fields['txid_in']) && $fields['txid_in'] !== '' ? ', transaction ' . $fields['txid_in'] : '',
+            'payout' => is_string($fields['txid_out'] ?? null) && preg_match('/^[0-9A-Za-z_:-]{1,128}$/D', $fields['txid_out']) === 1 ? $fields['txid_out'] : '',
         ];
+    }
+
+    private static function payoutNote(array $event): string
+    {
+        return $event['payout'] === ''
+            ? 'Payout to your wallet follows.'
+            : 'Paid out to your wallet, transaction ' . $event['payout'] . '.';
     }
 
     private static function matchesRecord(CallbackRequest $request, array $fields, array $event, PaymentRecord $record): bool

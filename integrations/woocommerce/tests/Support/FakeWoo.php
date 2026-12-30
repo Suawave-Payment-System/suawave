@@ -186,6 +186,11 @@ namespace {
                 return $this->id;
             }
 
+            public function get_order_key(): string
+            {
+                return 'test-order-key-' . $this->get_id();
+            }
+
             public function get_order_number(): string
             {
                 return (string) $this->id;

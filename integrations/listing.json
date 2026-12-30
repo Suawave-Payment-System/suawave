@@ -130,6 +130,15 @@
       ],
       "changelog": [
         {
+          "version": "1.1.2",
+          "notes": [
+            "The order page updates when Suawave detects a payment and hides transfer instructions while the network confirms it. Plain WordPress invoices can display the same state.",
+            "Checkout shows estimated confirmation times and network fee hints, with TRON and BNB Smart Chain ahead of Ethereum.",
+            "Suawave marks the order paid as soon as the deposit is final and forwards the payment to your wallet after that. The order note names the network and the deposit transaction, says that the payout follows, and shows the payout transaction only when Suawave already sent it."
+          ],
+          "upgrade_notice": "Shoppers see when a transfer is received, and available networks show estimated confirmation times and fee hints."
+        },
+        {
           "version": "1.1.1",
           "notes": [
             "A 0x wallet address in mixed upper and lower case must carry a valid EIP-55 checksum, the same check the gateway applies; a saved address that fails it is reported on the settings page.",
@@ -170,7 +179,7 @@
         "The customer chooses the crypto payment method at checkout and places the order.",
         "The thank-you page shows the exact amount, the deposit address, the network and a QR code. The order email repeats the amount and the address.",
         "The customer sends the payment from any wallet or exchange that supports the network.",
-        "Once the network confirms the deposit, Suawave forwards it to your wallet, minus fees, and sends your shop a signed callback. The plugin checks the signature and marks the order paid."
+        "Once the network confirms the deposit, Suawave sends your shop a signed callback. The plugin checks the signature and marks the order paid. Suawave then forwards the payment to your wallet, minus fees."
       ],
       "networks": [
         "USDT on TRON: `trc20/usdt`",
@@ -192,6 +201,14 @@
     },
     "magento": {
       "changelog": [
+        {
+          "version": "1.1.1",
+          "notes": [
+            "New payments request detection callbacks. The payment page updates when Suawave detects a transfer and hides the payment instructions during network confirmation.",
+            "Checkout shows estimated confirmation times and network fee hints, with TRON and BNB Smart Chain ahead of Ethereum.",
+            "Suawave marks the order paid as soon as the deposit is final and forwards the payment to your wallet after that. The order comment names the network and the deposit transaction, says that the payout follows, and shows the payout transaction only when Suawave already sent it."
+          ]
+        },
         {
           "version": "1.1.0",
           "notes": [
@@ -249,6 +266,14 @@
       ],
       "changelog": [
         {
+          "version": "1.1.1",
+          "notes": [
+            "The order page updates when Suawave detects a payment. The address and QR code are hidden during network confirmation, and detection is recorded in the order notes.",
+            "Checkout shows estimated confirmation times and network fee hints, with TRON and BNB Smart Chain ahead of Ethereum.",
+            "Suawave marks the order paid as soon as the deposit is final and forwards the payment to your wallet after that. The order message names the network and the deposit transaction, says that the payout follows, and shows the payout transaction only when Suawave already sent it."
+          ]
+        },
+        {
           "version": "1.1.0",
           "notes": [
             "Settings ask only for your wallet addresses (TRON, BNB Smart Chain, Ethereum), a title and test mode.",
@@ -289,6 +314,14 @@
         "usdt"
       ],
       "changelog": [
+        {
+          "version": "1.1.1",
+          "notes": [
+            "The checkout payment page hides the address and QR code as soon as Suawave detects a transfer and shows the network confirmation estimate. Detection is recorded in order history.",
+            "Checkout shows estimated confirmation times and network fee hints, with TRON and BNB Smart Chain ahead of Ethereum.",
+            "Suawave marks the order paid as soon as the deposit is final and forwards the payment to your wallet after that. The order history entry names the network and the deposit transaction, says that the payout follows, and shows the payout transaction only when Suawave already sent it."
+          ]
+        },
         {
           "version": "1.1.0",
           "notes": [

@@ -27,6 +27,12 @@ class Networks
         ],
     ];
 
+
+    public static function name(string $ticker): string
+    {
+        return self::ALL[self::forTicker($ticker)]['name'] ?? $ticker;
+    }
+
     private const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
     public static function forTicker(string $ticker): ?string
@@ -37,6 +43,31 @@ class Networks
             }
         }
         return null;
+    }
+
+    public static function confirmingMessage(string $ticker, callable $translate): string
+    {
+        return (string) $translate('Payment received — confirming on %1, usually %2.', self::name($ticker), self::eta($ticker, $translate));
+    }
+
+    public static function checkoutLabel(string $ticker, string $label): string
+    {
+        $fees = match (self::forTicker($ticker)) {
+            'bsc' => __('typically low network fees'),
+            'eth' => __('often higher network fees'),
+            default => __('network fees vary by wallet'),
+        };
+        return (string) __('%1 (%2, %3)', $label, self::eta($ticker, '__'), $fees);
+    }
+
+    private static function eta(string $ticker, callable $translate): string
+    {
+        return (string) match (self::forTicker($ticker)) {
+            'tron' => $translate('about 1 minute'),
+            'bsc' => $translate('under 1 minute'),
+            'eth' => $translate('15–20 minutes'),
+            default => $translate('a few minutes'),
+        };
     }
 
     public static function forField(string $field): ?string

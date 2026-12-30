@@ -3,7 +3,7 @@
  * Plugin Name: Suawave Payments
  * Plugin URI: https://suawave.com/docs
  * Description: Crypto payment gateway for WooCommerce: accept USDT and USDC stablecoins on TRC20, BEP20, ERC20. No account, no API key, paid to your wallet.
- * Version: 1.1.1
+ * Version: 1.1.2
  * Requires at least: 6.0
  * Requires PHP: 8.3
  * Author: Suawave
@@ -24,6 +24,7 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/includes/autoload.php';
 
 Suawave\CallbackEndpoint::register();
+Suawave\PaymentStatus::register();
 Suawave\AdminOrderBox::register();
 
 add_action('plugins_loaded', [Suawave\Config::class, 'upgrade'], 5);
@@ -71,4 +72,9 @@ function suawave_create_invoice(string $reference, string $amount, string $ticke
 function suawave_invoice_is_paid(string $reference): bool
 {
     return Suawave\Invoices::isPaid($reference);
+}
+
+function suawave_invoice_instructions(string $reference): string
+{
+    return Suawave\Invoices::instructions($reference);
 }

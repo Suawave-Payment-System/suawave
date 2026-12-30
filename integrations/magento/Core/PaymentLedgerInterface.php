@@ -8,6 +8,8 @@ interface PaymentLedgerInterface
 {
     public function find(string $orderReference): ?ExpectedPayment;
 
+    public function recordPending(string $orderReference, string $nonce, string $depositTransaction, string $ticker): void;
+
     public function applyDeposit(
         string $orderReference,
         string $eventUuid,
@@ -16,7 +18,8 @@ interface PaymentLedgerInterface
         string $newReceivedTotal,
         bool $fullyPaid,
         ?int $previousAttempt = null,
-        bool $quoteChanged = false
+        bool $quoteChanged = false,
+        string $payoutTransaction = ''
     ): void;
 
     public function noteReconcile(

@@ -6,6 +6,7 @@ namespace Suawave\Payment\Test\Unit;
 
 use Suawave\Payment\Core\ExpectedPayment;
 use Suawave\Payment\Core\PaymentAttempts;
+use Suawave\Payment\Core\PaymentView;
 use Suawave\Payment\Cron\NoteExpiredPayments;
 use Suawave\Payment\Model\ExpiryNoter;
 use Suawave\Payment\Model\OrderPaymentLedger;
@@ -23,6 +24,49 @@ final class PaymentAttemptsTest extends TestCase
     {
         $this->shop = new AttemptHarness();
         $this->expired = (int) strtotime(AttemptHarness::FIRST) + 60;
+    }
+
+    public function testUnconfirmedTransferLapsesAndTheOldAddressStillPaysAfterRenewal(): void
+    {
+        $reference = $this->shop->order->incrementId;
+        $nonce = AttemptHarness::OLD_NONCE;
+        $address = AttemptHarness::OLD_ADDRESS;
+        $lapse = (int) strtotime(AttemptHarness::FIRST) + 86400;
+        $note = $this->shop->expiryNote();
+        self::assertTrue($this->shop->confirm($nonce, $address, 'detected', pending: '1', txid: 'same-tx')->isAcknowledged());
+
+        $payment = $this->shop->ledger->find($reference);
+        self::assertSame(PaymentView::CONFIRMING, PaymentView::state($payment, $lapse - 1));
+        self::assertSame(PaymentView::CLOSED, PaymentView::state($payment, $lapse));
+        self::assertNotSame(PaymentView::revision($payment, $lapse - 1), PaymentView::revision($payment, $lapse));
+        self::assertSame(PaymentAttempts::OPEN, $this->shop->renew($lapse - 1));
+        self::assertFalse($this->shop->attempts->noteExpiry($reference, $lapse - 1, $note));
+        self::assertTrue($this->shop->attempts->noteExpiry($reference, $lapse, $note));
+        self::assertFalse($this->shop->attempts->noteExpiry($reference, $lapse + 1, $note));
+        self::assertSame(0, $this->shop->invoices->prepared);
+        $open = $this->shop->opener();
+        self::assertSame(PaymentAttempts::RENEWED, $this->shop->renew($lapse, static function () use ($open, $lapse): array {
+            return ['expires_at' => (string) ($lapse + 3600)] + $open();
+        }));
+        self::assertSame(1, $this->shop->notesContaining('transfer detected but never confirmed — check before shipping or cancelling'));
+        self::assertSame(PaymentView::OPEN, PaymentView::state($this->shop->ledger->find($reference), $lapse));
+
+        self::assertTrue($this->shop->confirm($nonce, $address, 'confirmed-late', txid: 'same-tx')->isAcknowledged());
+        self::assertSame('1', $this->shop->info(ExpectedPayment::PAID));
+        self::assertSame(1, $this->shop->invoices->prepared);
+    }
+
+    public function testDetectionAfterTheOrdinaryExpiryNoteGetsOneConfirmationLapseNote(): void
+    {
+        $reference = $this->shop->order->incrementId;
+        $note = $this->shop->expiryNote();
+        $lapse = (int) strtotime(AttemptHarness::FIRST) + 86400;
+        self::assertTrue($this->shop->attempts->noteExpiry($reference, $this->expired, $note));
+        self::assertTrue($this->shop->confirm(AttemptHarness::OLD_NONCE, AttemptHarness::OLD_ADDRESS, 'detected', pending: '1')->isAcknowledged());
+        self::assertTrue($this->shop->attempts->noteExpiry($reference, $lapse, $note));
+        self::assertTrue($this->shop->confirm(AttemptHarness::OLD_NONCE, AttemptHarness::OLD_ADDRESS, 'more-detected', pending: '1')->isAcknowledged());
+        self::assertFalse($this->shop->attempts->noteExpiry($reference, $lapse + 1, $note));
+        self::assertSame(1, $this->shop->notesContaining('transfer detected but never confirmed'));
     }
 
     public function testRenewalOfAnExpiredAttemptOpensANewNonceAndAddressAndSupersedesTheOld(): void

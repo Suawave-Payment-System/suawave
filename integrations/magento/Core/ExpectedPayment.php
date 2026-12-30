@@ -13,8 +13,10 @@ class ExpectedPayment
     public const MINIMUM = 'suawave_minimum';
     public const RECEIVED = 'suawave_received_amount';
     public const PAID = 'suawave_paid';
+    public const DEPOSIT_STATES = 'suawave_deposit_states';
     public const EXPIRES_AT = 'suawave_expires_at';
     public const EXPIRY_NOTED = 'suawave_expiry_noted';
+    public const CONFIRMATION_LAPSE_SUFFIX = ':unconfirmed';
     public const PREVIOUS = 'suawave_previous_attempts';
     public const PAID_BY = 'suawave_paid_by';
     public const CALLBACK_URL = 'suawave_callback_url';
@@ -36,7 +38,9 @@ class ExpectedPayment
         public readonly string $callbackUrl = '',
         public readonly array $quote = [],
         public readonly array $orderTotal = [],
-        public readonly ?int $storeId = null
+        public readonly ?int $storeId = null,
+        public readonly string $confirmingTicker = '',
+        public readonly array $previousConfirmations = []
     ) {
     }
 
@@ -75,14 +79,51 @@ class ExpectedPayment
             $info[self::RECEIVED],
             ($info[self::PAID] ?? '0') === '1',
             PaymentWindow::fromStored($info[self::EXPIRES_AT] ?? null),
-            ($info[self::EXPIRY_NOTED] ?? '') === $info[self::NONCE],
+            in_array($info[self::EXPIRY_NOTED] ?? '', [$info[self::NONCE], $info[self::NONCE] . self::CONFIRMATION_LAPSE_SUFFIX], true),
             $previous,
             self::validMinimum($info),
             is_string($info[self::CALLBACK_URL] ?? null) ? $info[self::CALLBACK_URL] : '',
             self::quoteOf((string) ($info[self::FIAT_AMOUNT] ?? ''), (string) ($info[self::FIAT_CURRENCY] ?? '')),
             self::quoteOf((string) ($orderTotal['amount'] ?? ''), (string) ($orderTotal['currency'] ?? '')),
-            $storeId
+            $storeId,
+            self::firstPendingTicker((array) ($info[self::DEPOSIT_STATES][$info[self::NONCE]] ?? [])),
+            self::previousConfirmations($info, $previous)
         );
+    }
+
+    public function confirmingTickerAt(int $now): string
+    {
+        if ($this->confirmingTicker !== '' && !PaymentWindow::confirmationLapsed($this->expiresAt, $now)) {
+            return $this->confirmingTicker;
+        }
+        foreach ($this->previousConfirmations as [$ticker, $expiresAt]) {
+            if (!PaymentWindow::confirmationLapsed($expiresAt, $now)) {
+                return $ticker;
+            }
+        }
+        return '';
+    }
+
+    private static function previousConfirmations(array $info, array $previous): array
+    {
+        $pending = [];
+        foreach ($previous as $attempt) {
+            $ticker = self::firstPendingTicker((array) ($info[self::DEPOSIT_STATES][$attempt['nonce']] ?? []));
+            if ($ticker !== '') {
+                $pending[] = [$ticker, PaymentWindow::fromStored($attempt['expires_at'] ?? null)];
+            }
+        }
+        return $pending;
+    }
+
+    private static function firstPendingTicker(array $deposits): string
+    {
+        foreach ($deposits as $ticker) {
+            if (is_string($ticker) && $ticker !== '') {
+                return $ticker;
+            }
+        }
+        return '';
     }
 
     public function callbackUrlFor(string $nonce): ?string

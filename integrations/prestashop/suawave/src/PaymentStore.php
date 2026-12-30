@@ -10,6 +10,8 @@ interface PaymentStore
 
     public function findByOrderId(int $orderId): ?PaymentRecord;
 
+    public function findForDisplay(int $orderId, ?int $now = null): ?PaymentRecord;
+
     public function findByAddressIn(string $addressIn): ?PaymentRecord;
 
     public function lockCart(int $cartId): array;

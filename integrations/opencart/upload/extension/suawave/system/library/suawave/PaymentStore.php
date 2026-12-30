@@ -8,6 +8,8 @@ interface PaymentStore
 {
     public function findByOrderId(int $orderId): ?PaymentRecord;
 
+    public function findCurrentPayment(int $orderId, ?int $now = null): ?PaymentRecord;
+
     public function findPaidByOrderId(int $orderId): ?PaymentRecord;
 
     public function findByAddressIn(string $addressIn): ?PaymentRecord;

@@ -83,7 +83,7 @@ final class SqlPaymentStoreTest extends TestCase
         $this->processor->process($this->signedCallback('uuid-1', '10.500000', '0'));
 
         $this->assertStringContainsString("`received` = '50.500000'", $this->db->statements[4]);
-        $this->assertStringContainsString("`status` = 'detected'", $this->db->statements[4]);
+        $this->assertStringContainsString("`status` = 'awaiting'", $this->db->statements[4]);
         $this->assertSame([], $this->orders->paidOrders);
     }
 
@@ -131,6 +131,16 @@ final class SqlPaymentStoreTest extends TestCase
 
         $this->assertStringEndsWith("WHERE `p`.`id_cart` = 1001 ORDER BY `p`.`status` = 'paid' DESC, `p`.`id_payment` DESC LIMIT 1", $this->db->statements[0]);
         $this->assertStringEndsWith("WHERE `p`.`id_order` = 2001 ORDER BY `p`.`status` = 'paid' DESC, `p`.`id_payment` DESC LIMIT 1", $this->db->statements[1]);
+    }
+
+    public function testExpirySweepIncludesDetectedAttemptsOnlyAfterTheirGracePeriod(): void
+    {
+        $store = new SqlPaymentStore($this->db, 'ps_');
+        $store->findOverdue(1800000000);
+
+        $sql = $this->db->statements[0];
+        $this->assertStringContainsString("`p`.`status` = 'detected' AND `p`.`expires_at` <= 1799913600", $sql);
+        $this->assertStringContainsString("`p`.`expires_at` <= 1800000000", $sql);
     }
 
     public function testPlainReadsTakeNoLock(): void

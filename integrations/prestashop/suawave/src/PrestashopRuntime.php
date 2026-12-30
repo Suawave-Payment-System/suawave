@@ -216,7 +216,8 @@ final class PrestashopRuntime
             new PrestashopFailureLog(),
             self::labels(),
             self::isTestMode(),
-            ShopUrl::signedOrigin(self::setting(self::LEGACY_ORIGIN))
+            ShopUrl::signedOrigin(self::setting(self::LEGACY_ORIGIN)),
+            Context::getContext()->getTranslator()->trans('Suawave payment received, waiting for network confirmation.', [], 'Modules.Suawave.Admin')
         );
     }
 }

@@ -7,6 +7,7 @@ require_once DIR_EXTENSION . 'suawave/system/library/suawave/autoload.php';
 use Suawave\CurlTransport;
 use Suawave\HttpTransport;
 use Suawave\KeyStorage;
+use Suawave\Networks;
 use Suawave\OpenCartKeyStorage;
 use Suawave\OpenCartOrderGateway;
 use Suawave\OpenCartSettings;
@@ -34,6 +35,8 @@ class Suawave extends \Opencart\System\Engine\Model
         } else {
             foreach ($coins as $ticker => $label) {
                 $code = OpenCartSettings::optionCode($ticker);
+                $network = Networks::forTicker($ticker);
+                $label = sprintf($this->language->get('text_network_option'), $label, $this->language->get('text_eta_' . $network), $this->language->get('text_fee_' . $network));
                 $option[$code] = ['code' => 'suawave.' . $code, 'name' => htmlspecialchars($label, ENT_QUOTES, 'UTF-8')];
             }
         }

@@ -40,9 +40,53 @@ final class AttemptLifecycleTest extends TestCase
             new StaticKeyProvider($this->pair->publicPem, $this->pair->publicPem),
             self::ORIGIN,
             $this->store,
-            $this->orders
+            $this->orders,
+            clock: fn (): int => $this->now
         );
         $this->now = strtotime(self::FIRST) - 3600;
+    }
+
+    public function testUnconfirmedTransferExpiresAfterGraceAndItsLateConfirmationPaysTheOrder(): void
+    {
+        $labels = new PaymentLabel('Suawave', new DateTimeZone('UTC'));
+        $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', '2026-11-11T12:00:00Z')]), $labels);
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
+        $this->assertSame('pending', $this->processor->process($this->pending($first, 'detected'))->reason);
+        $notifier = new ExpiryNotifier($this->store, $this->orders, 'window closed', $labels);
+        $lapse = strtotime(self::FIRST) + 86400;
+
+        $this->now = $lapse - 1;
+        $detected = $service->resume(7);
+        $this->assertSame('TA', $detected->addressIn);
+        $this->assertSame(0, $notifier->sweep($this->now));
+        $this->assertNotSame($detected->revision($this->now), $detected->revision($lapse));
+
+        $this->now = $lapse;
+        $this->assertSame(1, $notifier->sweep($this->now));
+        $closed = $this->store->findForDisplay(55, $this->now);
+        $this->assertSame(PaymentRecord::EXPIRED, $closed->status);
+        $this->assertSame([[55, $labels->closed()]], $this->orders->labels);
+        $this->assertSame([], $this->orders->paidOrders);
+        $this->assertSame('pending', $this->processor->process($this->pending($first, 'detected-again', 'another-tx'))->reason);
+        $this->assertSame($closed, $this->store->findByAddressIn('TA'));
+        $this->assertSame(0, $notifier->sweep($this->now));
+        $this->assertSame([[55, CallbackProcessor::DETECTED_NOTE], [55, ExpiryNotifier::UNCONFIRMED_NOTE]], $this->orders->notes);
+
+        $this->assertSame('TB', $service->resume(7)->addressIn);
+        $this->assertSame('paid_previous_attempt', $this->processor->process($this->confirmed($first, 'confirmed-late', '25.00'))->reason);
+        $this->assertSame([55], $this->orders->paidOrders);
+    }
+
+    public function testRenewalRecordsTheLapsedTransferEvenIfTheSweepHasNotRun(): void
+    {
+        $service = $this->service(new ScriptedTransport([$this->answer('TA', self::FIRST), $this->answer('TB', '2026-11-11T12:00:00Z')]));
+        $first = $service->attachOrder($service->begin(7, 'trc20/usdt', new Quote('25.00', 'USD')), 55);
+        $this->processor->process($this->pending($first, 'detected'));
+
+        $this->now = strtotime(self::FIRST) + 86400;
+        $this->assertSame('TB', $service->resume(7)->addressIn);
+        $this->assertSame(PaymentRecord::EXPIRED, $this->store->findByAddressIn('TA')->status);
+        $this->assertSame([[55, CallbackProcessor::DETECTED_NOTE], [55, ExpiryNotifier::UNCONFIRMED_NOTE]], $this->orders->notes);
     }
 
     public function testRenewalOfAnExpiredAttemptSupersedesItUnderTheCartLock(): void
@@ -84,6 +128,8 @@ final class AttemptLifecycleTest extends TestCase
         [$first, $second] = $this->renewedOrder();
 
         $this->assertSame('pending', $this->processor->process($this->pending($first, 'u-old-p'))->reason);
+        $this->assertSame('TA', $this->store->findForDisplay(55, $this->now)->addressIn);
+        $this->assertTrue($this->store->findForDisplay(55, $this->now)->isConfirming($this->now));
         $this->assertSame('paid_previous_attempt', $this->processor->process($this->confirmed($first, 'u-old', '25.00'))->reason);
         $this->assertSame([55], $this->orders->paidOrders);
         $this->assertSame(PaymentRecord::PAID, $this->store->findByAddressIn('TA')->status);
@@ -92,13 +138,16 @@ final class AttemptLifecycleTest extends TestCase
 
         $this->assertSame('already_paid', $this->processor->process($this->confirmed($second, 'u-new', '25.00'))->reason);
         $this->assertSame([55], $this->orders->paidOrders);
-        $this->assertSame([[55, CallbackProcessor::RECONCILE_NOTE . ': 25.00 TRC20/USDT to TB']], $this->orders->notes);
+        $this->assertSame([
+            [55, CallbackProcessor::DETECTED_NOTE],
+            [55, CallbackProcessor::RECONCILE_NOTE . ': 25.00 TRC20/USDT to TB'],
+        ], $this->orders->notes);
         $this->assertSame(PaymentRecord::AWAITING, $this->store->findByAddressIn('TB')->status);
 
         $notifier = new ExpiryNotifier($this->store, $this->orders, 'window closed');
         $this->assertSame(0, $notifier->sweep(strtotime(self::SECOND) + 1));
         $this->assertFalse($notifier->noteIfDue($this->store->findByAddressIn('TB'), strtotime(self::SECOND) + 1));
-        $this->assertCount(1, $this->orders->notes);
+        $this->assertCount(2, $this->orders->notes);
     }
 
     public function testSupersededAttemptUnderpaidOnAnUnpaidOrderKeepsWaiting(): void
@@ -320,9 +369,9 @@ final class AttemptLifecycleTest extends TestCase
         return $this->signed($record, ['uuid' => $uuid, 'pending' => '0', 'value_coin' => $value]);
     }
 
-    private function pending(PaymentRecord $record, string $uuid): CallbackRequest
+    private function pending(PaymentRecord $record, string $uuid, string $txid = ''): CallbackRequest
     {
-        return $this->signed($record, ['uuid' => $uuid, 'pending' => '1']);
+        return $this->signed($record, ['uuid' => $uuid, 'pending' => '1', 'txid_in' => $txid]);
     }
 
     private function signed(PaymentRecord $record, array $event): CallbackRequest

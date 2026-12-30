@@ -21,7 +21,7 @@ class GatewayClient
     {
         $data = $this->call(
             $this->tickerPath($ticker, 'create'),
-            ['address' => $payoutAddress, 'callback' => $callbackUrl, 'json' => '1']
+            ['address' => $payoutAddress, 'callback' => $callbackUrl, 'json' => '1', 'pending' => '1']
         );
         $address = $data['address_in'] ?? null;
         $minimum = $data['minimum_transaction_coin'] ?? null;

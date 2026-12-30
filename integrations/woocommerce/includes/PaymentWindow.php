@@ -10,6 +10,13 @@ if (!defined('ABSPATH')) {
 
 final class PaymentWindow
 {
+    public const CONFIRMATION_GRACE = 86400;
+
+    public static function confirmationLapsed(?int $expiresAt, int $now): bool
+    {
+        return self::isClosed($expiresAt, $now - self::CONFIRMATION_GRACE);
+    }
+
     public static function parse(mixed $value): ?int
     {
         if ($value === null || $value === '') {

@@ -82,7 +82,7 @@ final class MemoryOrders implements OrderStore
         return $this->origins[$orderId . ':' . $nonce] ?? [];
     }
 
-    public function recordPending(string $orderId, string $txidIn): void
+    public function recordPending(string $orderId, string $txidIn, OrderRecord $attempt): void
     {
         $this->db->log[] = 'store:recordPending';
         $this->writes++;

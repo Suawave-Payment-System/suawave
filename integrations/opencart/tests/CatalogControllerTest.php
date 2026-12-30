@@ -170,6 +170,28 @@ final class CatalogControllerTest extends TestCase
         $this->assertSame([true], $this->historyUnderLock);
     }
 
+    public function testPollingSwitchesFromAddressToNetworkConfirmationThenPaid(): void
+    {
+        $this->transport([$this->answer('TA', time() + 3600)]);
+        $this->assertSame('TA', $this->confirm()['address']);
+        $record = $this->store->findByAddressIn('TA');
+        $this->assertSame('pending', $this->deliver($record, 'detected', '1'));
+
+        $payload = $this->poll();
+        $this->assertSame('detected', $payload['status']);
+        $this->assertSame('Payment received — confirming on TRON, usually about 1 minute.', $payload['message']);
+        $this->assertArrayNotHasKey('address', $payload);
+        $this->assertArrayNotHasKey('qr_text', $payload);
+        $this->assertSame(self::PENDING, $this->order->statusId);
+        $this->assertSame('0', $this->store->findByAddressIn('TA')->received);
+
+        $this->assertSame('paid', $this->deliver($record, 'confirmed'));
+        $this->assertSame('duplicate', $this->deliver($record, 'confirmed'));
+        $this->assertSame('paid', $this->poll()['status']);
+        $this->assertSame(self::PAID, $this->order->statusId);
+        $this->assertSame('25.000000', $this->store->findByAddressIn('TA')->received);
+    }
+
     public function testStatusAfterTheDeadlineAddsOneClosedNoteKeepsTheStatusAndHidesTheAddress(): void
     {
         $this->expiredAttempt();
@@ -601,11 +623,14 @@ final class CatalogControllerTest extends TestCase
             'config_timezone' => 'UTC',
             'config_language' => 'en-gb',
         ]));
+        require dirname(__DIR__) . '/upload/extension/suawave/catalog/language/en-gb/payment/suawave.php';
         $registry->set('language', new Language([
             'text_pay_before' => 'Pay before %s.',
             'text_closed' => 'The payment window for order %s closed on %s.',
             'text_test_order' => 'Suawave test-mode order, no real funds.',
             'error_coin_removed' => 'error_coin_removed %s',
+            'text_detected' => $_['text_detected'],
+            'text_eta_tron' => $_['text_eta_tron'],
         ]));
         $registry->set('session', new Session(['order_id' => 55, 'payment_method' => ['code' => $this->method]]));
         $registry->set('response', $this->response);
@@ -620,7 +645,7 @@ final class CatalogControllerTest extends TestCase
         return new TestableCatalogController($registry);
     }
 
-    private function deliver(PaymentRecord $record, string $uuid): string
+    private function deliver(PaymentRecord $record, string $uuid, string $pending = '0'): string
     {
         $processor = new CallbackProcessor(
             new StaticKeys($this->pair->publicPem),
@@ -631,7 +656,7 @@ final class CatalogControllerTest extends TestCase
         $uri = self::PATH . '&' . http_build_query([
             'order' => '55', 'nonce' => $record->nonce, 'uuid' => $uuid,
             'address_in' => $record->addressIn, 'address_out' => 'TPayout', 'coin' => 'trc20_usdt',
-            'pending' => '0', 'value_coin' => '25.000000',
+            'pending' => $pending, 'value_coin' => '25.000000', 'txid_in' => 'same-tx',
         ]);
         return $processor->process(new CallbackRequest('GET', $uri, '', '', $this->pair->sign(self::ORIGIN . $uri)))->reason;
     }

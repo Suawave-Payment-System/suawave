@@ -8,5 +8,5 @@ interface AttemptLedgerInterface extends PaymentLedgerInterface
 {
     public function replaceAttempt(string $orderReference, array $opened): void;
 
-    public function recordExpiry(string $orderReference, string $nonce, string $note): void;
+    public function recordExpiry(string $orderReference, string $marker, string $note): void;
 }

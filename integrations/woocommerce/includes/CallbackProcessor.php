@@ -79,8 +79,8 @@ final class CallbackProcessor
             return [CallbackResult::acknowledged(), $totals];
         }
         if ($fields['pending'] === '1') {
-            if (!$totals->paid) {
-                $this->orders->recordPending($orderId, $fields['txid_in']);
+            if (!$totals->paid && !in_array($fields['txid_in'], $totals->txids, true)) {
+                $this->orders->recordPending($orderId, $fields['txid_in'], $order);
             }
             return [CallbackResult::acknowledged(), $totals];
         }

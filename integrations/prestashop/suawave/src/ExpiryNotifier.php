@@ -6,6 +6,8 @@ namespace Suawave;
 
 final class ExpiryNotifier
 {
+    public const UNCONFIRMED_NOTE = 'Suawave: transfer detected but never confirmed — check before shipping or cancelling.';
+
     private const SWEEP_LIMIT = 50;
 
     public function __construct(
@@ -31,7 +33,7 @@ final class ExpiryNotifier
             ) {
                 return false;
             }
-            $this->orders->addNote(CartAttempts::orderId($rows), $this->noteText);
+            $this->orders->addNote(CartAttempts::orderId($rows), $locked->hasUnconfirmedTransfer() ? self::UNCONFIRMED_NOTE : $this->noteText);
             if ($this->labels !== null) {
                 $this->orders->relabel(CartAttempts::orderId($rows), $this->labels->closed());
             }

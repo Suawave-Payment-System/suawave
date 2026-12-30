@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 final class PrestashopOrderGatewayTest extends TestCase
 {
-    private const PAID_MESSAGE = [55, 'Suawave payment confirmed, received 12.00 of 12.00 to TA', 1];
+    private const PAID_MESSAGE = [55, 'Suawave payment confirmed on TRON, received 12.00 of 12.00 to TA. Payout to your wallet follows.', 1];
 
     public function testFailedPaidEmailStillPaysTheOrderOnceAndIsLogged(): void
     {

@@ -27,9 +27,10 @@ final class AdminOrderViewTest extends TestCase
 
     public function testStatesForDetectedPaidAndClosed(): void
     {
-        $base = fn (string $status, ?int $expires): PaymentRecord => new PaymentRecord(7, 55, 'n', 'trc20/usdt', 'TA', 'TP', '12.00', '10', '12.00', $status, $expires);
+        $base = fn (string $status, ?int $expires, array $deposits = []): PaymentRecord => new PaymentRecord(7, 55, 'n', 'trc20/usdt', 'TA', 'TP', '12.00', '10', '2.00', $status, $expires, depositStates: $deposits);
 
-        $this->assertSame('detected', AdminOrderView::variables($base(PaymentRecord::DETECTED, 2000), '', 1000)['suawave_state']);
+        $this->assertSame('detected', AdminOrderView::variables($base(PaymentRecord::DETECTED, 2000, ['tx' => true]), '', 1000)['suawave_state']);
+        $this->assertSame('waiting', AdminOrderView::variables($base(PaymentRecord::DETECTED, 2000), '', 1000)['suawave_state']);
         $this->assertSame('paid', AdminOrderView::variables($base(PaymentRecord::PAID, 500), '', 1000)['suawave_state']);
         $this->assertSame('closed', AdminOrderView::variables($base(PaymentRecord::AWAITING, 500), '', 1000)['suawave_state']);
         $this->assertSame('closed', AdminOrderView::variables($base(PaymentRecord::SUPERSEDED, 2000), '', 1000)['suawave_state']);

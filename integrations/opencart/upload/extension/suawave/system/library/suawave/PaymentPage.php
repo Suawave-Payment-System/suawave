@@ -33,7 +33,7 @@ final class PaymentPage
     public function confirmPayload(PaymentRecord $record, int $now): array
     {
         $state = $this->state($record, $now);
-        if ($state['window_closed'] || ($state['status'] !== 'waiting' && $state['status'] !== 'detected')) {
+        if ($state['status'] !== 'waiting') {
             return $state;
         }
         $partial = Decimal::isPositive($record->received);
@@ -77,8 +77,13 @@ final class PaymentPage
             return ['status' => 'paid', 'window_closed' => false];
         }
         $closed = $record->isClosed($now);
-        if ($record->status === PaymentRecord::DETECTED) {
-            return ['status' => 'detected', 'window_closed' => $closed];
+        if ($record->isConfirming($now)) {
+            $network = Networks::forTicker($record->ticker) ?? 'other';
+            return [
+                'status' => 'detected',
+                'window_closed' => $closed,
+                'message' => sprintf($this->text('text_detected'), Networks::name($record->ticker), $this->text('text_eta_' . $network)),
+            ];
         }
         if ($closed || $record->status === PaymentRecord::SUPERSEDED) {
             return ['status' => 'closed', 'window_closed' => true, 'order_id' => $record->orderId, 'closed_text' => $this->closedText($record)];

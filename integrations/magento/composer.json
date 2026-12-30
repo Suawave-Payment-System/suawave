@@ -1,7 +1,7 @@
 {
     "name": "suawave/module-payment",
     "description": "Accept USDT and USDC payments in Magento 2, straight to your own wallet. Enter your wallet address, nothing else to set up.",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "type": "magento2-module",
     "homepage": "https://suawave.com/integrations/magento.html",
     "support": {

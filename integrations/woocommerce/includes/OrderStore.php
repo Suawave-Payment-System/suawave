@@ -14,7 +14,7 @@ interface OrderStore
 
     public function callbackOrigins(string $orderId, string $nonce): array;
 
-    public function recordPending(string $orderId, string $txidIn): void;
+    public function recordPending(string $orderId, string $txidIn, OrderRecord $attempt): void;
 
     public function recordDeposit(string $orderId, OrderRecord $attempt, string $txidIn, string $txidOut, string $valueCoin, string $received, bool $paid): void;
 

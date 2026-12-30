@@ -6,12 +6,13 @@ namespace Suawave;
 
 final class Schema
 {
-    public const VERSION = '5';
+    public const VERSION = '6';
 
     private const COLUMNS = [
         'expires_at' => 'ADD COLUMN `expires_at` INT UNSIGNED NULL DEFAULT NULL AFTER `status`, ADD KEY `expires_at` (`expires_at`)',
         'quote' => "ADD COLUMN `quote` VARCHAR(64) NOT NULL DEFAULT '' AFTER `expires_at`",
         'callback_origin' => "ADD COLUMN `callback_origin` VARCHAR(255) NOT NULL DEFAULT '' AFTER `quote`",
+        'deposit_states' => 'ADD COLUMN `deposit_states` MEDIUMTEXT NULL',
     ];
 
     public function __construct(
@@ -39,6 +40,7 @@ final class Schema
             . '`expires_at` INT UNSIGNED NULL DEFAULT NULL, '
             . "`quote` VARCHAR(64) NOT NULL DEFAULT '', "
             . "`callback_origin` VARCHAR(255) NOT NULL DEFAULT '', "
+            . '`deposit_states` MEDIUMTEXT NULL, '
             . '`date_add` DATETIME NOT NULL, '
             . 'PRIMARY KEY (`id_payment`), '
             . 'UNIQUE KEY `address_in` (`address_in`), '

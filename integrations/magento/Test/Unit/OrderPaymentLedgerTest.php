@@ -18,7 +18,7 @@ namespace Suawave\Payment\Test\Unit {
         public array $info = [
             OrderPaymentLedger::NONCE => 'n',
             OrderPaymentLedger::ADDRESS => 'a',
-            OrderPaymentLedger::TICKER => 't',
+            OrderPaymentLedger::TICKER => 'trc20/usdt',
             OrderPaymentLedger::EXPECTED => '10',
             OrderPaymentLedger::RECEIVED => '0',
         ];
@@ -95,6 +95,28 @@ namespace Suawave\Payment\Test\Unit {
             self::assertCount(2, $this->order->comments);
         }
 
+        public function testPaidCommentWithoutPayoutTransactionSaysThePayoutFollows(): void
+        {
+            $this->ledger->applyDeposit(Fixtures::ORDER, 'evt-1', '0xhash1', '10', '10', true);
+
+            self::assertSame(
+                'Confirmed crypto deposit 0xhash1 of 10 on TRON (event evt-1) to a. Received on that address in total: 10.'
+                    . ' Suawave payment confirmed. Payout to your wallet follows.',
+                $this->order->comments[0][0]
+            );
+            self::assertSame(['nonce' => 'n', 'address' => 'a', 'attempt' => 'current'], $this->order->payment->info[OrderPaymentLedger::PAID_BY]);
+        }
+
+        public function testPaidCommentWithPayoutTransactionNamesIt(): void
+        {
+            $this->ledger->applyDeposit(Fixtures::ORDER, 'evt-1', '0xhash1', '10', '10', true, null, false, '0xpayout');
+
+            self::assertStringEndsWith(
+                'Suawave payment confirmed. Paid out to your wallet, transaction 0xpayout.',
+                $this->order->comments[0][0]
+            );
+        }
+
         public function testPartialDepositLeavesOrderPending(): void
         {
             $this->ledger->applyDeposit(Fixtures::ORDER, 'evt-1', '0xhash1', '4', '4', false);
@@ -103,6 +125,7 @@ namespace Suawave\Payment\Test\Unit {
             self::assertSame('pending', $this->order->status);
             self::assertSame(0, $this->invoices->prepared);
             self::assertCount(1, $this->order->comments);
+            self::assertStringNotContainsString('Payout', $this->order->comments[0][0]);
         }
     }
 }

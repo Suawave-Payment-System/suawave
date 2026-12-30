@@ -109,7 +109,7 @@ final class AdminStatusDefaultsTest extends TestCase
 
     public function testInstallKeepsExistingSettingsAndWritesNothingWhenComplete(): void
     {
-        $stored = ['payment_suawave_wallet_tron' => 'T1', 'payment_suawave_title' => 'Pay with crypto', 'payment_suawave_pending_status_id' => '1', 'payment_suawave_paid_status_id' => '3', 'payment_suawave_schema' => '2'];
+        $stored = ['payment_suawave_wallet_tron' => 'T1', 'payment_suawave_title' => 'Pay with crypto', 'payment_suawave_pending_status_id' => '1', 'payment_suawave_paid_status_id' => '3', 'payment_suawave_schema' => \Suawave\Schema::VERSION];
         $registry = $this->registry(['config_order_status_id' => '1'], self::STOCK, $stored);
         $controller = new TestableAdminController($registry);
 
@@ -133,7 +133,7 @@ final class AdminStatusDefaultsTest extends TestCase
         $this->assertSame('Pay with crypto', $saved[0]['payment_suawave_title']);
         $this->assertSame('3', $saved[0]['payment_suawave_paid_status_id']);
         $this->assertSame('1', $saved[0]['payment_suawave_pending_status_id']);
-        $this->assertSame('2', $saved[0]['payment_suawave_schema']);
+        $this->assertSame(\Suawave\Schema::VERSION, $saved[0]['payment_suawave_schema']);
     }
 
     public function testInstallOverAnOlderSchemaRecordsTheCurrentSchemaVersion(): void
@@ -145,7 +145,7 @@ final class AdminStatusDefaultsTest extends TestCase
 
         $saved = $registry->get('model_setting_setting')->saved;
         $this->assertCount(1, $saved);
-        $this->assertSame(['payment_suawave_schema' => '2'], array_diff_assoc($saved[0], $stored));
+        $this->assertSame(['payment_suawave_schema' => \Suawave\Schema::VERSION], array_diff_assoc($saved[0], $stored));
         $this->assertSame(1, $registry->get('model_extension_suawave_payment_suawave')->installs);
     }
 

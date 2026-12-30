@@ -31,6 +31,12 @@ final class Networks
         ],
     ];
 
+
+    public static function name(string $ticker): string
+    {
+        return self::ALL[self::forTicker($ticker)]['name'] ?? $ticker;
+    }
+
     private const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
     public static function forTicker(string $ticker): ?string
@@ -102,6 +108,36 @@ final class Networks
             return self::isEvmAddress($address);
         }
         return false;
+    }
+
+    public static function confirmingMessage(string $ticker): string
+    {
+        return sprintf(
+            /* translators: 1: Blockchain network name, 2: Usual confirmation time. */
+            __('Payment received — confirming on %1$s, usually %2$s.', 'suawave-payments'),
+            self::name($ticker),
+            self::eta($ticker)
+        );
+    }
+
+    public static function checkoutLabel(string $ticker, string $label): string
+    {
+        $fees = match (self::forTicker($ticker)) {
+            'bsc' => __('typically low network fees', 'suawave-payments'),
+            'eth' => __('often higher network fees', 'suawave-payments'),
+            default => __('network fees vary by wallet', 'suawave-payments'),
+        };
+        return $label . ' (' . self::eta($ticker) . ', ' . $fees . ')';
+    }
+
+    private static function eta(string $ticker): string
+    {
+        return match (self::forTicker($ticker)) {
+            'tron' => __('about 1 minute', 'suawave-payments'),
+            'bsc' => __('under 1 minute', 'suawave-payments'),
+            'eth' => __('15–20 minutes', 'suawave-payments'),
+            default => __('a few minutes', 'suawave-payments'),
+        };
     }
 
     public static function addressHint(string $network): string

@@ -14,7 +14,9 @@ final class WooOrderStore implements OrderStore
     public const EXPIRY_HOOK = 'suawave_payment_expired';
     public const PREVIOUS_ATTEMPTS = '_suawave_previous_attempts';
     public const EXPIRY_NOTED = '_suawave_expiry_noted';
+    private const CONFIRMATION_LAPSE_NOTED = '_suawave_confirmation_lapse_noted';
     public const DETECTED = '_suawave_detected';
+    private const PENDING_DEPOSITS = '_suawave_pending_deposits';
     public const PAID_NONCE = '_suawave_paid_nonce';
     public const PAID_ADDRESS = '_suawave_paid_address';
     public const TEST_MODE = '_suawave_test_mode';
@@ -157,28 +159,84 @@ final class WooOrderStore implements OrderStore
         $order->save();
     }
 
-    public function recordPending(string $orderId, string $txidIn): void
+    public function recordPending(string $orderId, string $txidIn, OrderRecord $attempt): void
     {
         $order = $this->require($orderId);
-        $order->update_meta_data(self::DETECTED, (string) $order->get_meta('_suawave_nonce'));
-        $order->add_order_note(sprintf('Deposit detected on the gateway (%s). Waiting for the confirmed callback.', $txidIn));
-        if ($order->has_status('pending')) {
+        $pending = self::pendingDeposits($order);
+        if ($order->is_paid() || isset($pending[$txidIn])) {
+            return;
+        }
+        $expiresAt = PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at'));
+        if (!$attempt->current) {
+            $expiresAt = null;
+            foreach (self::previousAttempts($order) as $previous) {
+                if ($previous['nonce'] === $attempt->nonce) {
+                    $expiresAt = PaymentWindow::fromMeta($previous['expires_at'] ?? null);
+                    break;
+                }
+            }
+        }
+        $pending[$txidIn] = ['ticker' => str_replace('_', '/', $attempt->coin), 'nonce' => $attempt->nonce, 'expires_at' => $expiresAt];
+        $order->update_meta_data(self::PENDING_DEPOSITS, $pending);
+        $order->add_order_note(sprintf(
+            /* translators: %s: Deposit transaction ID. */
+            __('Deposit detected (%s). Payment received, awaiting network confirmation.', 'suawave-payments'),
+            $txidIn
+        ));
+        $now = time();
+        if (!PaymentWindow::confirmationLapsed($expiresAt, $now) && $order->has_status('pending')) {
             $order->update_status('on-hold');
         }
         $order->save();
+        if ($expiresAt !== null) {
+            wp_schedule_single_event(max($now + 1, $expiresAt + PaymentWindow::CONFIRMATION_GRACE), self::EXPIRY_HOOK, [(int) $orderId]);
+        }
+    }
+
+    public static function confirmingTicker(\WC_Order $order, ?int $now = null): string
+    {
+        $nonce = (string) $order->get_meta('_suawave_nonce');
+        foreach (self::pendingDeposits($order) as $deposit) {
+            if (is_string($deposit)) {
+                return $deposit;
+            }
+            if ($now === null || $deposit['nonce'] === $nonce || !PaymentWindow::confirmationLapsed($deposit['expires_at'], $now)) {
+                return $deposit['ticker'];
+            }
+        }
+        return $nonce !== '' && (string) $order->get_meta(self::DETECTED) === $nonce
+            && !Money::isPositive((string) $order->get_meta('_suawave_received'))
+            ? (string) $order->get_meta('_suawave_ticker')
+            : '';
+    }
+
+    private static function pendingDeposits(\WC_Order $order): array
+    {
+        $pending = $order->get_meta(self::PENDING_DEPOSITS);
+        return is_array($pending) ? $pending : [];
     }
 
     public function recordDeposit(string $orderId, OrderRecord $attempt, string $txidIn, string $txidOut, string $valueCoin, string $received, bool $paid): void
     {
         $order = $this->require($orderId);
+        $pending = self::pendingDeposits($order);
+        $wasConfirming = self::confirmingTicker($order) !== '';
+        unset($pending[$txidIn]);
+        $order->update_meta_data(self::PENDING_DEPOSITS, $paid ? [] : $pending);
+        if ($attempt->current || $paid) {
+            $order->delete_meta_data(self::DETECTED);
+        }
+        if ($wasConfirming && $pending === [] && !$paid
+            && (string) $order->get_meta(self::CONFIRMATION_LAPSE_NOTED) !== (string) $order->get_meta('_suawave_nonce')
+        ) {
+            $order->delete_meta_data(self::EXPIRY_NOTED);
+        }
         $order->update_meta_data('_suawave_received', $received);
-        $order->add_order_note(sprintf(
-            'Confirmed deposit of %s to %s (%s attempt, inbound %s, payout %s). Total received %s of %s.',
-            Money::plain($valueCoin),
-            $attempt->addressIn,
-            $attempt->current ? 'current' : 'superseded',
+        $order->add_order_note(self::depositNote(
+            $attempt,
             $txidIn,
             $txidOut,
+            Money::plain($valueCoin),
             Money::plain($received),
             self::exact((string) $order->get_meta('_suawave_amount'))
         ));
@@ -190,6 +248,29 @@ final class WooOrderStore implements OrderStore
         if ($paid && !$order->is_paid() && $order->has_status(['pending', 'on-hold', 'failed', 'cancelled'])) {
             $order->payment_complete($txidIn);
         }
+    }
+
+    private static function depositNote(OrderRecord $attempt, string $txidIn, string $txidOut, string $value, string $received, string $amount): string
+    {
+        $note = sprintf(
+            /* translators: 1: Deposit amount. 2: Deposit address. 3: Network name. 4: Payment attempt, current or superseded. 5: Deposit transaction ID. 6: Total amount received. 7: Amount due. */
+            __('Confirmed deposit of %1$s to %2$s on %3$s (%4$s attempt, tx %5$s). Total received %6$s of %7$s.', 'suawave-payments'),
+            $value,
+            $attempt->addressIn,
+            Networks::name(str_replace('_', '/', $attempt->coin)),
+            $attempt->current ? 'current' : 'superseded',
+            $txidIn,
+            $received,
+            $amount
+        );
+        $payout = $txidOut === ''
+            ? __('Payout to your wallet follows.', 'suawave-payments')
+            : sprintf(
+                /* translators: %s: Payout transaction ID. */
+                __('Paid out to your wallet (tx %s).', 'suawave-payments'),
+                $txidOut
+            );
+        return $note . ' ' . $payout;
     }
 
     public function recordAfterPaid(string $orderId, string $addressIn, string $txidIn, string $valueCoin): void
@@ -211,6 +292,19 @@ final class WooOrderStore implements OrderStore
             $previous = [];
             foreach (self::ATTEMPT_FIELDS as $field) {
                 $previous[$field] = (string) $order->get_meta('_suawave_' . $field);
+            }
+            $pending = self::pendingDeposits($order);
+            foreach ($pending as $txid => $deposit) {
+                if (is_string($deposit)) {
+                    $pending[$txid] = [
+                        'ticker' => $deposit,
+                        'nonce' => $previousNonce,
+                        'expires_at' => PaymentWindow::fromMeta($previous['expires_at']),
+                    ];
+                }
+            }
+            if ($pending !== []) {
+                $order->update_meta_data(self::PENDING_DEPOSITS, $pending);
             }
             $order->update_meta_data(self::PREVIOUS_ATTEMPTS, [...self::previousAttempts($order), $previous]);
         }
@@ -280,13 +374,15 @@ final class WooOrderStore implements OrderStore
         }
         $nonce = (string) $order->get_meta('_suawave_nonce');
         $expiresAt = PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at'));
-        if ($nonce === '' || !PaymentWindow::isClosed($expiresAt, $now) || (string) $order->get_meta(self::EXPIRY_NOTED) === $nonce) {
+        $confirming = self::confirmingTicker($order, $now) !== '';
+        if (!self::closeDue($order, $nonce, $expiresAt, $confirming, $now)) {
             return false;
         }
         $order->update_meta_data(self::EXPIRY_NOTED, $nonce);
         $order->delete_meta_data('_suawave_qr');
         $closedOn = PaymentWindow::format((int) $expiresAt, wp_timezone());
-        if ((string) $order->get_meta(self::DETECTED) === $nonce) {
+        $lapsed = $confirming && PaymentWindow::confirmationLapsed($expiresAt, $now);
+        if ($confirming && !$lapsed) {
             $order->add_order_note(sprintf(
                 /* translators: %s: Payment window closing date and time. */
                 __('The Suawave payment window closed on %s. A deposit was detected before it closed and is waiting for confirmation, so the order stays on hold. The deposit address is no longer shown to the customer.', 'suawave-payments'),
@@ -295,11 +391,16 @@ final class WooOrderStore implements OrderStore
             $order->save();
             return true;
         }
-        $note = sprintf(
-            /* translators: %s: Payment window closing date and time. */
-            __('The Suawave payment window closed on %s without a confirmed payment. The deposit address is no longer shown to the customer; paying the order again issues a new address.', 'suawave-payments'),
-            $closedOn
-        );
+        if ($lapsed) {
+            $order->update_meta_data(self::CONFIRMATION_LAPSE_NOTED, $nonce);
+            $note = __('Suawave: transfer detected but never confirmed — check before shipping or cancelling.', 'suawave-payments');
+        } else {
+            $note = sprintf(
+                /* translators: %s: Payment window closing date and time. */
+                __('The Suawave payment window closed on %s without a confirmed payment. The deposit address is no longer shown to the customer; paying the order again issues a new address.', 'suawave-payments'),
+                $closedOn
+            );
+        }
         if ($order->has_status('on-hold')) {
             $order->update_status('pending', $note);
         } else {
@@ -315,10 +416,24 @@ final class WooOrderStore implements OrderStore
         if ($order === null || $order->is_paid()) {
             return false;
         }
-        $nonce = (string) $order->get_meta('_suawave_nonce');
-        return $nonce !== ''
-            && PaymentWindow::isClosed(PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at')), $now)
-            && (string) $order->get_meta(self::EXPIRY_NOTED) !== $nonce;
+        return self::closeDue(
+            $order,
+            (string) $order->get_meta('_suawave_nonce'),
+            PaymentWindow::fromMeta($order->get_meta('_suawave_expires_at')),
+            self::confirmingTicker($order, $now) !== '',
+            $now
+        );
+    }
+
+    private static function closeDue(\WC_Order $order, string $nonce, ?int $expiresAt, bool $confirming, int $now): bool
+    {
+        if ($nonce === '' || !PaymentWindow::isClosed($expiresAt, $now)) {
+            return false;
+        }
+        $key = $confirming && PaymentWindow::confirmationLapsed($expiresAt, $now)
+            ? self::CONFIRMATION_LAPSE_NOTED
+            : self::EXPIRY_NOTED;
+        return (string) $order->get_meta($key) !== $nonce;
     }
 
     public function find(string $orderId): ?\WC_Order

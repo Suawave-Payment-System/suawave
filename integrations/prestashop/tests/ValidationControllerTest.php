@@ -51,7 +51,7 @@ final class ValidationControllerTest extends TestCase
             ['order_payment.payment_method', 55, self::RENEWED],
             ['orders.payment', 55, 'Suawave - paid'],
             ['order_payment.payment_method', 55, 'Suawave - paid'],
-            ['message', 55, 'Suawave payment confirmed, received 25.00 of 25.00 to TA'],
+            ['message', 55, 'Suawave payment confirmed on TRON, received 25.00 of 25.00 to TA. Payout to your wallet follows.'],
             ['orders.*', 55, ['current_state' => 2, 'payment' => 'Suawave - paid']],
         ], $result['writes']);
         $this->assertSame('paid', $result['records']['TA'][0]);

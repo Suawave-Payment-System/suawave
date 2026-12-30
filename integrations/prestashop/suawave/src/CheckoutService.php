@@ -41,16 +41,23 @@ final class CheckoutService
         }
         return $this->store->transactional(function () use ($cartId, $ticker, $quote, $amount, $nonce, $created): PaymentRecord {
             $rows = $this->store->lockCart($cartId);
-            $paid = CartAttempts::paid($rows);
-            if ($paid !== null) {
-                return $paid;
+            $active = CartAttempts::paid($rows) ?? CartAttempts::confirming($rows, $this->now());
+            if ($active !== null) {
+                return $active;
             }
             $latest = CartAttempts::current($rows);
             if ($latest !== null && $this->reusable($latest, $ticker, $quote)) {
                 return $latest;
             }
-            if ($latest !== null) {
-                $this->store->save($latest->with($latest->received, PaymentRecord::SUPERSEDED));
+            if ($latest !== null && $latest->status !== PaymentRecord::EXPIRED) {
+                if ($latest->hasUnconfirmedTransfer() && $latest->isOverdue($this->now())) {
+                    if ($latest->orderId > 0) {
+                        $this->orders?->addNote($latest->orderId, ExpiryNotifier::UNCONFIRMED_NOTE);
+                    }
+                    $this->store->save($latest->with($latest->received, PaymentRecord::EXPIRED));
+                } else {
+                    $this->store->save($latest->with($latest->received, PaymentRecord::SUPERSEDED));
+                }
             }
             $orderId = CartAttempts::orderId($rows);
             $record = new PaymentRecord(
@@ -110,6 +117,9 @@ final class CheckoutService
 
     private function reusable(PaymentRecord $record, string $ticker, Quote $quote): bool
     {
+        if ($record->isConfirming($this->now())) {
+            return true;
+        }
         if (!$record->isOpen($this->now()) || $record->ticker !== $ticker) {
             return false;
         }

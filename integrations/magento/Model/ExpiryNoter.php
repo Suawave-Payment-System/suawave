@@ -27,9 +27,11 @@ class ExpiryNoter
     public function noteFor(Order $order): callable
     {
         $storeId = (int) $order->getStoreId();
-        return fn (int $expiresAt): string => (string) __(
-            'The Suawave payment window closed on %1 without a confirmed payment. The deposit address is no longer shown to the customer.',
-            $this->formatter->format($expiresAt, $storeId)
-        );
+        return fn (int $expiresAt, bool $unconfirmed = false): string => $unconfirmed
+            ? (string) __('Suawave: transfer detected but never confirmed — check before shipping or cancelling.')
+            : (string) __(
+                'The Suawave payment window closed on %1 without a confirmed payment. The deposit address is no longer shown to the customer.',
+                $this->formatter->format($expiresAt, $storeId)
+            );
     }
 }
